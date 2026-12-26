@@ -15,7 +15,6 @@
 		DropdownMenuTrigger
 	} from '$lib/components/ui/dropdown-menu';
 	import {
-		Sparkles,
 		X,
 		Plus,
 		Send,
@@ -35,6 +34,7 @@
 		Check
 	} from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import DiscoAILogo from '$lib/components/app/disco-ai-logo.svelte';
 
 	let draft = $state('');
 	let scrollContainer = $state<HTMLDivElement | null>(null);
@@ -270,14 +270,12 @@
 		<!-- Header -->
 		<header class="flex h-13 shrink-0 items-center gap-2 border-b bg-muted/20 px-3">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
-				<div
-					class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary"
-				>
-					<Sparkles class="size-3.5" />
-				</div>
+				<DiscoAILogo variant="chip" class="size-7" spotlight={aiChat.streaming} />
 				<div class="min-w-0">
 					<div class="flex items-center gap-1.5">
-						<h2 class="truncate text-sm font-semibold tracking-tight">DiscoAI</h2>
+						<h2 class="truncate font-mono text-sm font-bold tracking-tight">
+							disco<span class="text-[#e05fc0]">ai</span>
+						</h2>
 						{#if status?.readOnly}
 							<Badge variant="outline" class="h-4.5 gap-0.5 px-1.5 text-[10px]">
 								<Lock class="size-2.5" />
@@ -673,33 +671,33 @@
 				<Textarea
 					bind:ref={textareaEl}
 					bind:value={draft}
-					rows={2}
+					rows={1}
 					disabled={!aiChat.configured || pendingApproval}
 					placeholder={pendingApproval
 						? 'Approve or cancel the pending action above…'
 						: 'Ask DiscoAI anything about your servers…'}
 					onkeydown={handleKeydown}
-					class="max-h-36 min-h-11 flex-1 resize-none bg-background text-xs"
+					class="max-h-36 min-h-10 flex-1 resize-none bg-background py-2.5 text-xs leading-tight"
 				/>
 				{#if aiChat.streaming}
 					<Button
 						size="icon"
 						variant="destructive"
-						class="size-9 shrink-0"
+						class="size-10 shrink-0"
 						title="Stop generation"
 						onclick={() => aiChat.stop()}
 					>
-						<Square class="size-3.5" />
+						<Square class="size-4" />
 					</Button>
 				{:else}
 					<Button
 						size="icon"
-						class="size-9 shrink-0"
+						class="size-10 shrink-0"
 						disabled={!draft.trim() || !aiChat.configured || pendingApproval}
 						title="Send message (Enter)"
 						onclick={submit}
 					>
-						<Send class="size-3.5" />
+						<Send class="size-4" />
 					</Button>
 				{/if}
 			</div>

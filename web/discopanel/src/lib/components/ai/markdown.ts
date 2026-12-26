@@ -1,3 +1,5 @@
+import { Marked, type RendererObject, type Tokens } from 'marked';
+
 function escapeHtml(raw: string): string {
 	return raw
 		.replace(/&/g, '&amp;')
@@ -7,195 +9,124 @@ function escapeHtml(raw: string): string {
 		.replace(/'/g, '&#39;');
 }
 
-function renderInline(escaped: string): string {
-	const codeSpans: string[] = [];
-	let out = escaped.replace(/`([^`]+)`/g, (_, code: string) => {
-		const idx = codeSpans.length;
-		codeSpans.push(
-			`<code class="rounded bg-muted px-1 py-0.5 font-mono text-[0.82em] text-foreground">${code}</code>`
-		);
-		return `@@CODE${idx}@@`;
-	});
-
-	// Safe http/https links only
-	out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, href: string) => {
-		return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="underline decoration-primary/50 underline-offset-2 hover:text-primary">${label}</a>`;
-	});
-
-	// Bold & italic
-	out = out.replace(
-		/\*\*([^*]+)\*\*/g,
-		'<strong class="font-semibold text-foreground">$1</strong>'
-	);
-	out = out.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
-
-	// Restore inline code spans
-	out = out.replace(/@@CODE(\d+)@@/g, (_, idx: string) => codeSpans[Number(idx)] ?? '');
-	return out;
+function isSafeHref(href: string | null | undefined): href is string {
+	if (!href) return false;
+	const trimmed = href.trim();
+	return /^https?:\/\//i.test(trimmed) || /^mailto:/i.test(trimmed);
 }
 
-function renderTable(lines: string[]): string {
-	const parseRow = (line: string) =>
-		line
-			.trim()
-			.replace(/^\|/, '')
-			.replace(/\|$/, '')
-			.split('|')
-			.map((c) => renderInline(c.trim()));
+const safeRenderer: RendererObject = {
+	html({ text }: Tokens.HTML | Tokens.Tag): string {
+		return escapeHtml(text);
+	},
 
-	const header = parseRow(lines[0]);
-	const rows = lines.slice(2).map(parseRow);
-	const ths = header
-		.map((cell) => `<th class="border-b px-2.5 py-1.5 text-left font-medium">${cell}</th>`)
-		.join('');
-	const trs = rows
-		.map(
-			(row) =>
-				`<tr class="border-b last:border-b-0">${row.map((cell) => `<td class="px-2.5 py-1.5 align-top">${cell}</td>`).join('')}</tr>`
-		)
-		.join('');
-	return `<div class="my-2 overflow-x-auto rounded-md border"><table class="w-full border-collapse text-xs"><thead class="bg-muted/50"><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
-}
+	code({ text, lang, escaped }: Tokens.Code): string {
+		const language = (lang ?? '').trim().split(/\s+/)[0] ?? '';
+		const langBadge = language
+			? `<div class="border-b bg-muted/60 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">${escapeHtml(language)}</div>`
+			: '';
+		const body = escaped ? text : escapeHtml(text);
+		return `<div class="my-2 overflow-hidden rounded-md border bg-muted/40">${langBadge}<pre class="overflow-x-auto p-2.5 font-mono text-xs leading-relaxed"><code>${body}</code></pre></div>`;
+	},
+
+	codespan({ text }: Tokens.Codespan): string {
+		return `<code class="rounded bg-muted px-1 py-0.5 font-mono text-[0.82em] text-foreground">${escapeHtml(text)}</code>`;
+	},
+
+	heading({ tokens, depth }: Tokens.Heading): string {
+		const cls =
+			depth === 1
+				? 'mt-3 mb-1.5 text-sm font-semibold text-foreground first:mt-0'
+				: depth === 2
+					? 'mt-2.5 mb-1 text-sm font-semibold text-foreground first:mt-0'
+					: 'mt-2 mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0';
+		return `<div class="${cls}">${this.parser.parseInline(tokens)}</div>`;
+	},
+
+	hr(): string {
+		return '<hr class="my-2 border-border" />';
+	},
+
+	paragraph({ tokens }: Tokens.Paragraph): string {
+		return `<p class="my-1.5 leading-relaxed first:mt-0 last:mb-0">${this.parser.parseInline(tokens)}</p>`;
+	},
+
+	blockquote({ tokens }: Tokens.Blockquote): string {
+		return `<blockquote class="my-2 border-l-2 border-primary/40 pl-3 text-xs text-muted-foreground">${this.parser.parse(tokens)}</blockquote>`;
+	},
+
+	list(token: Tokens.List): string {
+		const body = token.items.map((item) => this.listitem(item)).join('');
+		const listClasses =
+			'my-1.5 space-y-1 pl-5 [&_li]:leading-relaxed [&_li>p]:my-0.5 [&_li>p:first-child]:mt-0 [&_li>p:last-child]:mb-0 [&_ol]:my-1 [&_ul]:my-1';
+		if (token.ordered) {
+			const start =
+				typeof token.start === 'number' && token.start !== 1 ? ` start="${token.start}"` : '';
+			return `<ol${start} class="list-decimal ${listClasses}">${body}</ol>`;
+		}
+		return `<ul class="list-disc ${listClasses}">${body}</ul>`;
+	},
+
+	checkbox({ checked }: Tokens.Checkbox): string {
+		return `<input type="checkbox" disabled${checked ? ' checked' : ''} class="mr-1.5 align-middle" />`;
+	},
+
+	table(token: Tokens.Table): string {
+		const headerCells = token.header
+			.map((cell) => {
+				const align = cell.align ? ` style="text-align:${cell.align}"` : '';
+				return `<th${align} class="border-b px-2.5 py-1.5 text-left font-medium">${this.parser.parseInline(cell.tokens)}</th>`;
+			})
+			.join('');
+		const bodyRows = token.rows
+			.map((row) => {
+				const cells = row
+					.map((cell) => {
+						const align = cell.align ? ` style="text-align:${cell.align}"` : '';
+						return `<td${align} class="px-2.5 py-1.5 align-top">${this.parser.parseInline(cell.tokens)}</td>`;
+					})
+					.join('');
+				return `<tr class="border-b last:border-b-0">${cells}</tr>`;
+			})
+			.join('');
+		return `<div class="my-2 overflow-x-auto rounded-md border"><table class="w-full border-collapse text-xs"><thead class="bg-muted/50"><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+	},
+
+	strong({ tokens }: Tokens.Strong): string {
+		return `<strong class="font-semibold text-foreground">${this.parser.parseInline(tokens)}</strong>`;
+	},
+
+	del({ tokens }: Tokens.Del): string {
+		return `<del class="text-muted-foreground line-through">${this.parser.parseInline(tokens)}</del>`;
+	},
+
+	link({ href, title, tokens }: Tokens.Link): string {
+		const label = this.parser.parseInline(tokens);
+		if (!isSafeHref(href)) {
+			return label;
+		}
+		const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+		return `<a href="${escapeHtml(href.trim())}"${titleAttr} target="_blank" rel="noopener noreferrer" class="underline decoration-primary/50 underline-offset-2 hover:text-primary">${label}</a>`;
+	},
+
+	image({ href, text }: Tokens.Image): string {
+		const alt = text || href || '';
+		return escapeHtml(alt);
+	}
+};
+
+const markdownParser = new Marked({
+	async: false,
+	gfm: true,
+	breaks: true
+});
+markdownParser.use({ renderer: safeRenderer });
 
 /**
- * Renders assistant Markdown safely into HTML (strictly escapes all raw HTML first).
+ * Renders assistant Markdown safely into HTML using CommonMark/GFM parsing
+ * with all raw HTML escaped and unsafe URL schemes blocked.
  */
 export function renderMarkdown(markdown: string): string {
 	if (!markdown) return '';
-	const normalized = markdown.replace(/\r\n/g, '\n');
-
-	// Split out fenced code blocks before escaping regular prose
-	const blocks: { type: 'code' | 'text'; content: string; lang?: string }[] = [];
-	const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
-	let lastIndex = 0;
-	let match: RegExpExecArray | null;
-	while ((match = fenceRe.exec(normalized)) !== null) {
-		if (match.index > lastIndex) {
-			blocks.push({ type: 'text', content: normalized.slice(lastIndex, match.index) });
-		}
-		blocks.push({ type: 'code', lang: match[1] || '', content: match[2] });
-		lastIndex = fenceRe.lastIndex;
-	}
-	if (lastIndex < normalized.length) {
-		blocks.push({ type: 'text', content: normalized.slice(lastIndex) });
-	}
-
-	const htmlParts: string[] = [];
-
-	for (const block of blocks) {
-		if (block.type === 'code') {
-			const langBadge = block.lang
-				? `<div class="border-b bg-muted/60 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">${escapeHtml(block.lang)}</div>`
-				: '';
-			htmlParts.push(
-				`<div class="my-2 overflow-hidden rounded-md border bg-muted/40">${langBadge}<pre class="overflow-x-auto p-2.5 font-mono text-xs leading-relaxed"><code>${escapeHtml(block.content.replace(/\n$/, ''))}</code></pre></div>`
-			);
-			continue;
-		}
-
-		const escaped = escapeHtml(block.content);
-		const lines = escaped.split('\n');
-		let i = 0;
-		while (i < lines.length) {
-			const line = lines[i];
-			const trimmed = line.trim();
-
-			if (!trimmed) {
-				i++;
-				continue;
-			}
-
-			// Headings
-			const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-			if (headingMatch) {
-				const level = headingMatch[1].length;
-				const cls =
-					level === 1
-						? 'mt-3 mb-1.5 text-sm font-semibold text-foreground'
-						: level === 2
-							? 'mt-2.5 mb-1 text-sm font-semibold text-foreground'
-							: 'mt-2 mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
-				htmlParts.push(`<div class="${cls}">${renderInline(headingMatch[2])}</div>`);
-				i++;
-				continue;
-			}
-
-			// Horizontal rule
-			if (/^([-*_])\1{2,}$/.test(trimmed)) {
-				htmlParts.push('<hr class="my-2 border-border" />');
-				i++;
-				continue;
-			}
-
-			// Pipe table
-			if (
-				trimmed.includes('|') &&
-				i + 1 < lines.length &&
-				/^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-			) {
-				const tableLines: string[] = [lines[i], lines[i + 1]];
-				i += 2;
-				while (i < lines.length && lines[i].trim().includes('|')) {
-					tableLines.push(lines[i]);
-					i++;
-				}
-				htmlParts.push(renderTable(tableLines));
-				continue;
-			}
-
-			// Blockquote
-			if (trimmed.startsWith('&gt;')) {
-				const quoteLines: string[] = [];
-				while (i < lines.length && lines[i].trim().startsWith('&gt;')) {
-					quoteLines.push(lines[i].trim().replace(/^&gt;\s?/, ''));
-					i++;
-				}
-				htmlParts.push(
-					`<blockquote class="my-2 border-l-2 border-primary/40 pl-3 text-xs text-muted-foreground">${renderInline(quoteLines.join('<br />'))}</blockquote>`
-				);
-				continue;
-			}
-
-			// Unordered list
-			if (/^[-*+]\s+/.test(trimmed)) {
-				const items: string[] = [];
-				while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
-					items.push(`<li>${renderInline(lines[i].trim().replace(/^[-*+]\s+/, ''))}</li>`);
-					i++;
-				}
-				htmlParts.push(`<ul class="my-1.5 list-disc space-y-1 pl-4">${items.join('')}</ul>`);
-				continue;
-			}
-
-			// Ordered list
-			if (/^\d+\.\s+/.test(trimmed)) {
-				const items: string[] = [];
-				while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-					items.push(`<li>${renderInline(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
-					i++;
-				}
-				htmlParts.push(`<ol class="my-1.5 list-decimal space-y-1 pl-4">${items.join('')}</ol>`);
-				continue;
-			}
-
-			// Paragraph
-			const paraLines: string[] = [];
-			while (
-				i < lines.length &&
-				lines[i].trim() !== '' &&
-				!/^(#{1,4})\s+/.test(lines[i].trim()) &&
-				!/^[-*+]\s+/.test(lines[i].trim()) &&
-				!/^\d+\.\s+/.test(lines[i].trim()) &&
-				!lines[i].trim().startsWith('&gt;')
-			) {
-				paraLines.push(lines[i]);
-				i++;
-			}
-			htmlParts.push(
-				`<p class="my-1.5 leading-relaxed first:mt-0 last:mb-0">${renderInline(paraLines.join('<br />'))}</p>`
-			);
-		}
-	}
-
-	return htmlParts.join('');
+	return markdownParser.parse(markdown.replace(/\r\n/g, '\n')) as string;
 }
