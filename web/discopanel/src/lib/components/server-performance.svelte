@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -64,23 +65,27 @@
 	const health = $derived.by(() => {
 		if (criticals > 0) {
 			return {
-				label: criticals === 1 ? '1 critical issue' : `${criticals} critical issues`,
+				label: messages.criticalCount(criticals),
 				text: 'text-status-danger',
 				icon: AlertCircle
 			};
 		}
 		if (server.status === ServerStatus.ERROR) {
-			return { label: 'Server hit an error', text: 'text-status-danger', icon: AlertCircle };
+			return { label: messages.serverHitAnError, text: 'text-status-danger', icon: AlertCircle };
 		}
 		if (problems.length > 0) {
 			return {
-				label: problems.length === 1 ? '1 issue found' : `${problems.length} issues found`,
+				label: messages.issueCount(problems.length),
 				text: 'text-status-warn',
 				icon: AlertTriangle
 			};
 		}
 		if (server.status === ServerStatus.UNHEALTHY) {
-			return { label: 'Not responding normally', text: 'text-status-warn', icon: AlertTriangle };
+			return {
+				label: messages.notRespondingNormally,
+				text: 'text-status-warn',
+				icon: AlertTriangle
+			};
 		}
 		if (statusMeta(server.status).transitional) {
 			return {
@@ -90,13 +95,13 @@
 			};
 		}
 		if (serverUp) {
-			return { label: 'No issues found', text: 'text-status-ok', icon: CheckCircle2 };
+			return { label: messages.noIssuesFound, text: 'text-status-ok', icon: CheckCircle2 };
 		}
 		if (server.status === ServerStatus.PAUSED) {
-			return { label: 'Sleeping, checks paused', text: 'text-status-sleep', icon: MoonStar };
+			return { label: messages.sleepingChecksPaused, text: 'text-status-sleep', icon: MoonStar };
 		}
 		return {
-			label: 'Offline, config checks only',
+			label: messages.offlineConfigChecksOnly,
 			text: 'text-muted-foreground',
 			icon: CircleDashed
 		};
@@ -117,7 +122,7 @@
 			findings = res.findings;
 			agentConnected = res.agentConnected;
 		} catch {
-			if (!silent) notify.error('Failed to load performance report');
+			if (!silent) notify.error(messages.failedToLoadPerformanceReport);
 		} finally {
 			loading = false;
 		}
@@ -133,7 +138,7 @@
 			});
 			await loadReport(true);
 		} catch {
-			notify.error('Failed to update finding');
+			notify.error(messages.failedToUpdateFinding);
 		} finally {
 			dismissing = '';
 		}
@@ -176,7 +181,7 @@
 	onclick={() => (detailsOpen = true)}
 >
 	<div class="flex items-center justify-between gap-2">
-		<span class="stat-label">Health</span>
+		<span class="stat-label">{messages.health}</span>
 		{#if loading}
 			<Loader2 class="size-3.5 animate-spin text-muted-foreground/50" />
 		{:else}
@@ -190,7 +195,8 @@
 		<div class="mt-1 flex items-center justify-between gap-2">
 			<span class="text-sm font-semibold {health.text}">{health.label}</span>
 			<span class="flex shrink-0 items-center text-[11px] text-muted-foreground">
-				Details <ChevronRight class="size-3" />
+				{messages.details}
+				<ChevronRight class="size-3" />
 			</span>
 		</div>
 		{#if problems.length > 0}
@@ -208,18 +214,19 @@
 					<span
 						class="rounded-md border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground"
 					>
-						+{problems.length - 2} more
+						+{problems.length - 2}
+						{messages.moreLowercase}
 					</span>
 				{/if}
 			</div>
 		{:else}
 			<p class="mt-0.5 text-[11px] text-muted-foreground">
 				{#if !serverUp}
-					Start the server for the full checkup
+					{messages.startTheServerForTheFullCheckup}
 				{:else if agentConnected}
-					Live checks from the DiscoPanel agent
+					{messages.liveChecksFromTheDiscoPanelAgent}
 				{:else}
-					Agent offline, basic checks only
+					{messages.agentOfflineBasicChecksOnly}
 				{/if}
 			</p>
 		{/if}
@@ -231,15 +238,15 @@
 		<DialogHeader>
 			<DialogTitle class="flex items-center gap-2">
 				<Gauge class="size-5" />
-				Health check
+				{messages.healthCheck}
 			</DialogTitle>
 			<DialogDescription>
 				{#if agentConnected}
-					Live checks from the DiscoPanel agent
+					{messages.liveChecksFromTheDiscoPanelAgent}
 				{:else if serverUp}
-					Agent offline, basic checks only
+					{messages.agentOfflineBasicChecksOnly}
 				{:else}
-					Config checks (start the server for live telemetry)
+					{messages.configChecksStartTheServerForLiveTelemetry}
 				{/if}
 			</DialogDescription>
 		</DialogHeader>
@@ -247,10 +254,10 @@
 			{#if sorted.length === 0}
 				<EmptyState
 					icon={CheckCircle2}
-					title="Nothing to report"
+					title={messages.nothingToReport}
 					description={serverUp
-						? 'All checks passed for this server.'
-						: 'Start the server to run the full checkup.'}
+						? messages.allChecksPassedForThisServer
+						: messages.startTheServerToRunTheFullCheckup}
 					class="py-8"
 				/>
 			{/if}
@@ -285,7 +292,7 @@
 									</Badge>
 								{/if}
 								{#if finding.severity === PerformanceSeverity.CRITICAL}
-									<Badge variant="destructive" class="text-xs">critical</Badge>
+									<Badge variant="destructive" class="text-xs">{messages.critical}</Badge>
 								{/if}
 							</div>
 							<p class="mt-1 text-sm text-muted-foreground">{finding.detail}</p>
@@ -310,7 +317,7 @@
 									onclick={() => viewLogs(finding)}
 								>
 									<ScrollText class="size-3" />
-									View logs
+									{messages.viewLogs}
 								</Button>
 							{/if}
 						</div>
@@ -329,7 +336,7 @@
 								{:else}
 									<EyeOff class="size-3" />
 								{/if}
-								Dismiss
+								{messages.dismiss}
 							</Button>
 						</div>
 					{/if}
@@ -338,7 +345,7 @@
 			{#if dismissedList.length > 0}
 				<div class="rounded-lg border border-dashed px-3 py-2">
 					<p class="text-[11px] tracking-wide text-muted-foreground uppercase">
-						{dismissedList.length} dismissed
+						{messages.dismissed(dismissedList.length)}
 					</p>
 					{#each dismissedList as finding (finding.id)}
 						<div class="mt-1 flex items-center justify-between gap-2">
@@ -351,7 +358,7 @@
 								onclick={() => dismiss(finding, true)}
 							>
 								<RotateCcw class="size-3" />
-								Restore
+								{messages.restore}
 							</Button>
 						</div>
 					{/each}

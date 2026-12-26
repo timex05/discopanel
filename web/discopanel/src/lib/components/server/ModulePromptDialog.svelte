@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import {
@@ -52,11 +53,11 @@
 				promptId: prompt.id,
 				value
 			});
-			notify.success(`Sent to ${entry.moduleName}`);
+			notify.success(messages.sentTo(entry.moduleName));
 			delete values[entry.moduleId];
 			onAnswered?.();
 		} catch (err) {
-			notify.error(err instanceof Error ? err.message : 'Failed to send input');
+			notify.error(err instanceof Error ? err.message : messages.failedToSendInput);
 		} finally {
 			submittingId = null;
 		}
@@ -68,12 +69,12 @@
 		<DialogHeader>
 			<DialogTitle class="flex items-center gap-2">
 				<KeyRound class="size-5 text-amber-500" />
-				Module input needed
+				{messages.moduleInputNeeded}
 			</DialogTitle>
 			<DialogDescription>
 				{prompts.length === 1
-					? 'A module is waiting on input before it can continue.'
-					: `${prompts.length} modules are waiting on input before they can continue.`}
+					? messages.aModuleIsWaitingOnInputBeforeIt
+					: messages.modulesAreWaitingOnInputBeforeTheyCan(prompts.length)}
 			</DialogDescription>
 		</DialogHeader>
 
@@ -84,7 +85,7 @@
 					{@const busy = submittingId === entry.moduleId}
 					<div class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
 						<p class="text-xs font-medium text-muted-foreground">{entry.moduleName}</p>
-						<p class="mt-1 text-sm font-semibold">{prompt.title || 'Input needed'}</p>
+						<p class="mt-1 text-sm font-semibold">{prompt.title || messages.inputNeeded}</p>
 						{#if prompt.message}
 							<p class="mt-0.5 text-sm text-muted-foreground">{prompt.message}</p>
 						{/if}
@@ -96,7 +97,7 @@
 									onValueChange={(v) => (values[entry.moduleId] = v ?? '')}
 								>
 									<SelectTrigger class="flex-1">
-										{values[entry.moduleId] || 'Select...'}
+										{values[entry.moduleId] || messages.select}
 									</SelectTrigger>
 									<SelectContent>
 										{#each prompt.options as opt (opt.value)}
@@ -125,7 +126,7 @@
 								{:else}
 									<Check class="size-4" />
 								{/if}
-								Submit
+								{messages.submit}
 							</Button>
 						</div>
 					</div>

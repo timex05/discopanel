@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { Globe, MoonStar } from '@lucide/svelte';
 	import type { ServiceNodeData } from '../topology-data';
@@ -31,7 +32,7 @@
 		{/if}
 		<span class="min-w-0 flex-1"></span>
 		{#if d.staleCount > 0}
-			<span class="text-[10px] font-medium text-status-busy">stale</span>
+			<span class="text-[10px] font-medium text-status-busy">{messages.stale}</span>
 		{/if}
 		{#if d.wakeable}
 			<MoonStar class="size-3 shrink-0 text-status-sleep" />
@@ -44,7 +45,7 @@
 		{/if}
 	</div>
 	<div class="mt-1 flex items-center gap-2 pl-5.5">
-		<span class="text-[11px] text-muted-foreground">route</span>
+		<span class="text-[11px] text-muted-foreground">{messages.route}</span>
 		<span class="font-mono text-[11px] text-muted-foreground">:{d.port}</span>
 	</div>
 </div>

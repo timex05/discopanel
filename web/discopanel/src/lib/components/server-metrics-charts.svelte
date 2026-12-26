@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages, locale } from '$lib/i18n';
 	import { onMount, onDestroy } from 'svelte';
 	import { timestampFromDate, timestampDate } from '@bufbuild/protobuf/wkt';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
@@ -12,10 +13,10 @@
 	let { server }: { server: Server } = $props();
 
 	const ranges = [
-		{ key: '1h', label: '1H', hours: 1 },
-		{ key: '6h', label: '6H', hours: 6 },
-		{ key: '24h', label: '24H', hours: 24 },
-		{ key: '7d', label: '7D', hours: 168 }
+		{ key: '1h', label: messages.text1H, hours: 1 },
+		{ key: '6h', label: messages.text6H, hours: 6 },
+		{ key: '24h', label: messages.text24H, hours: 24 },
+		{ key: '7d', label: messages.text7D, hours: 168 }
 	] as const;
 
 	// Server lifecycle events shown as chart markers
@@ -86,7 +87,7 @@
 	function markerTitle(a: ServerAction): string {
 		if (!a.timestamp) return a.message;
 		const ts = timestampDate(a.timestamp);
-		return `${ts.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} ${a.message}`;
+		return `${ts.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} ${a.message}`;
 	}
 
 	// Show tick charts once tick data arrives
@@ -177,9 +178,9 @@
 	<div class="p-4 sm:p-5">
 		<div class="mb-4 flex items-center justify-between">
 			<div>
-				<h3 class="stat-label">Metrics</h3>
+				<h3 class="stat-label">{messages.metrics}</h3>
 				<p class="mt-0.5 text-xs text-muted-foreground">
-					Sampled every 30 seconds while the server runs
+					{messages.sampledEvery30SecondsWhileTheServerRuns}
 				</p>
 			</div>
 			<div class="flex gap-1">
@@ -199,7 +200,7 @@
 		{#if events.length > 0 && samples.length > 0}
 			<div class="mb-3 flex items-center gap-2">
 				<span class="shrink-0 text-[10px] tracking-wide text-muted-foreground uppercase">
-					Events
+					{messages.events}
 				</span>
 				<div class="relative h-3 flex-1 rounded bg-muted/40">
 					{#each events as a (a.id)}
@@ -223,20 +224,20 @@
 			</div>
 		{:else if samples.length === 0}
 			<div class="py-10 text-center text-sm text-muted-foreground">
-				No metrics recorded for this range yet. Charts fill in while the server runs.
+				{messages.noMetricsRecordedForThisRangeYetCharts}
 			</div>
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 				{#if tickCapable}
 					<MetricsChart
-						title="TPS"
+						title={messages.tps}
 						color="var(--metric-tps)"
 						points={tpsPoints}
 						yDomain={[0, 20]}
 						format={(v) => v.toFixed(1)}
 					/>
 					<MetricsChart
-						title="Tick time"
+						title={messages.tickTime}
 						color="var(--metric-mspt)"
 						points={msptPoints}
 						format={(v) => v.toFixed(1)}
@@ -244,13 +245,13 @@
 					/>
 				{/if}
 				<MetricsChart
-					title="Players"
+					title={messages.playersLabel}
 					color="var(--metric-players)"
 					points={playerPoints}
 					format={(v) => Math.round(v).toString()}
 				/>
 				<MetricsChart
-					title={server.cpuCores > 0 ? `CPU (of ${server.cpuCores} cores)` : 'CPU'}
+					title={server.cpuCores > 0 ? messages.cpuCoresTitle(server.cpuCores) : messages.cpuLabel}
 					color="var(--metric-cpu)"
 					points={cpuPoints}
 					format={(v) => v.toFixed(0)}
@@ -258,14 +259,14 @@
 				/>
 				{#if heapCapable}
 					<MetricsChart
-						title="Used"
+						title={messages.used}
 						color="var(--metric-heap)"
 						points={heapPoints}
 						format={formatMemory}
 					/>
 				{/if}
 				<MetricsChart
-					title={heapCapable ? 'Container' : 'Memory'}
+					title={heapCapable ? messages.containerLabel : messages.memory}
 					color="var(--metric-memory)"
 					points={memoryPoints}
 					format={formatMemory}

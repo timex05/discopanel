@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onDestroy } from 'svelte';
 	import { Progress } from '$lib/components/ui/progress';
 	import { Button } from '$lib/components/ui/button';
@@ -123,7 +124,7 @@
 	});
 
 	function itemsLabel(count: number): string {
-		return count === 1 ? '1 item' : `${count} items`;
+		return messages.itemCount(count);
 	}
 
 	// Prevent moving a folder into itself or a child
@@ -295,7 +296,7 @@
 		// Prevent dropping a folder into itself or descendants
 		for (const p of paths) {
 			if (file.path === p || file.path.startsWith(p + '/')) {
-				notify.error('Cannot move a folder into itself');
+				notify.error(messages.cannotMoveAFolderIntoItself);
 				return;
 			}
 		}
@@ -320,10 +321,10 @@
 					});
 				}
 			}
-			notify.success(`${isCopy ? 'Copied' : 'Moved'} ${itemsLabel(paths.length)}`);
+			notify.success(messages.filesTransferred(isCopy, itemsLabel(paths.length)));
 			await tree.load();
 		} catch {
-			notify.error(`Failed to ${isCopy ? 'copy' : 'move'} files`);
+			notify.error(messages.fileActionFailure(isCopy));
 		}
 	}
 
@@ -345,7 +346,7 @@
 				triggerStreamDownload(response.sessionId, response.filename);
 			}
 		} catch {
-			notify.error('Failed to download');
+			notify.error(messages.failedToDownload);
 		}
 	}
 
@@ -376,10 +377,10 @@
 				serverId: server.id,
 				path: deleteTarget.path
 			});
-			notify.success('Deleted');
+			notify.success(messages.deletedLabel);
 			await tree.load();
 		} catch {
-			notify.error('Failed to delete');
+			notify.error(messages.failedToDelete);
 		}
 	}
 
@@ -412,11 +413,11 @@
 			}
 			if (focusedPath === oldPath) focusedPath = newPath;
 			if (lastClickedPath === oldPath) lastClickedPath = newPath;
-			notify.success(`Renamed to ${newItemName}`);
+			notify.success(messages.renamedTo(newItemName));
 			showRenameDialog = false;
 			await tree.load();
 		} catch (error) {
-			const msg = error instanceof Error ? error.message : 'Failed to rename';
+			const msg = error instanceof Error ? error.message : messages.failedToRename;
 			notify.error(msg);
 		}
 	}
@@ -426,7 +427,7 @@
 		const fullPath = dialogTargetPath ? `${dialogTargetPath}/${newItemName}` : newItemName;
 		// Prevent overwriting an existing file
 		if (findFile(tree.files, fullPath)) {
-			notify.error(`"${newItemName}" already exists here`);
+			notify.error(messages.alreadyExistsHere(newItemName));
 			return;
 		}
 		try {
@@ -435,11 +436,11 @@
 				path: fullPath,
 				content: new Uint8Array()
 			});
-			notify.success(`Created file: ${newItemName}`);
+			notify.success(messages.createdFile(newItemName));
 			showNewFileDialog = false;
 			await tree.load();
 		} catch {
-			notify.error('Failed to create file');
+			notify.error(messages.failedToCreateFile);
 		}
 	}
 
@@ -447,7 +448,7 @@
 		if (!newItemName.trim()) return;
 		const fullPath = dialogTargetPath ? `${dialogTargetPath}/${newItemName}` : newItemName;
 		if (findFile(tree.files, fullPath)) {
-			notify.error(`"${newItemName}" already exists here`);
+			notify.error(messages.alreadyExistsHere(newItemName));
 			return;
 		}
 		try {
@@ -455,11 +456,11 @@
 				serverId: server.id,
 				path: fullPath
 			});
-			notify.success(`Created folder: ${newItemName}`);
+			notify.success(messages.createdFolder(newItemName));
 			showNewFolderDialog = false;
 			await tree.load();
 		} catch {
-			notify.error('Failed to create folder');
+			notify.error(messages.failedToCreateFolder);
 		}
 	}
 
@@ -478,11 +479,11 @@
 				path: '',
 				paths
 			});
-			notify.success(`Deleted ${itemsLabel(paths.length)}`);
+			notify.success(messages.deletedItems(itemsLabel(paths.length)));
 			selectedPaths = new SvelteSet();
 			await tree.load();
 		} catch {
-			notify.error('Failed to delete items');
+			notify.error(messages.failedToDeleteItems);
 		}
 	}
 
@@ -500,7 +501,7 @@
 		try {
 			await downloadArchive(paths);
 		} catch {
-			notify.error('Failed to download');
+			notify.error(messages.failedToDownload);
 		}
 	}
 
@@ -519,17 +520,17 @@
 				destinationPath: '',
 				archiveName: ''
 			});
-			notify.success(`Archive created: ${result.filesArchived} files`);
+			notify.success(messages.archiveCreatedFiles(result.filesArchived));
 			await tree.load();
 		} catch {
-			notify.error('Failed to create archive');
+			notify.error(messages.failedToCreateArchive);
 		}
 	}
 
 	async function confirmMove(destinationPath: string) {
 		const paths = Array.from(selectedPaths);
 		if (violatesNesting(paths, destinationPath)) {
-			notify.error('Cannot move a folder into itself');
+			notify.error(messages.cannotMoveAFolderIntoItself);
 			return;
 		}
 		showMoveDialog = false;
@@ -543,18 +544,18 @@
 					destinationPath: dest
 				});
 			}
-			notify.success(`Moved ${itemsLabel(paths.length)}`);
+			notify.success(messages.moved(itemsLabel(paths.length)));
 			selectedPaths = new SvelteSet();
 			await tree.load();
 		} catch {
-			notify.error('Failed to move items');
+			notify.error(messages.failedToMoveItems);
 		}
 	}
 
 	async function confirmCopy(destinationPath: string) {
 		const paths = Array.from(selectedPaths);
 		if (violatesNesting(paths, destinationPath)) {
-			notify.error('Cannot copy a folder into itself');
+			notify.error(messages.cannotCopyAFolderIntoItself);
 			return;
 		}
 		showCopyDialog = false;
@@ -568,11 +569,11 @@
 					destinationPath: dest
 				});
 			}
-			notify.success(`Copied ${itemsLabel(paths.length)}`);
+			notify.success(messages.copiedItems(itemsLabel(paths.length)));
 			selectedPaths = new SvelteSet();
 			await tree.load();
 		} catch {
-			notify.error('Failed to copy items');
+			notify.error(messages.failedToCopyItems);
 		}
 	}
 
@@ -608,22 +609,22 @@
 					if (status.state === ExtractionState.COMPLETED) {
 						stopExtractionPoll();
 						extracting = false;
-						notify.success(`Extracted ${status.filesExtracted} files`);
+						notify.success(messages.extractedFiles(status.filesExtracted));
 						await tree.load();
 					} else if (status.state === ExtractionState.FAILED) {
 						stopExtractionPoll();
 						extracting = false;
-						notify.error(status.error || 'Extraction failed');
+						notify.error(status.error || messages.extractionFailed);
 					}
 				} catch {
 					stopExtractionPoll();
 					extracting = false;
-					notify.error('Lost connection to extraction');
+					notify.error(messages.lostConnectionToExtraction);
 				}
 			}, 2000);
 		} catch (error) {
 			extracting = false;
-			const msg = error instanceof Error ? error.message : 'Failed to start extraction';
+			const msg = error instanceof Error ? error.message : messages.failedToStartExtraction;
 			notify.error(msg);
 		}
 	}
@@ -726,13 +727,13 @@
 					filename: file.name
 				});
 			}
-			notify.success(`Uploaded ${fileList.length} file(s)`);
+			notify.success(messages.uploadedFileS(fileList.length));
 			await tree.load();
 		} catch (error) {
 			if (error instanceof Error && error.message === 'Upload cancelled') {
-				notify.info('Upload cancelled');
+				notify.info(messages.uploadCancelled);
 			} else {
-				notify.error('Failed to upload files');
+				notify.error(messages.failedToUploadFiles);
 			}
 		} finally {
 			uploading = false;
@@ -770,7 +771,7 @@
 		<div class="border-b bg-muted/20 px-3 py-2">
 			<div class="mb-1 flex items-center justify-between gap-2">
 				<span class="truncate font-mono text-xs text-muted-foreground">
-					Uploading {currentUploadFilename}
+					{messages.uploading(currentUploadFilename)}
 				</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<span class="tabular text-xs text-muted-foreground">
@@ -781,7 +782,7 @@
 						variant="ghost"
 						class="size-5"
 						onclick={cancelCurrentUpload}
-						title="Cancel"
+						title={messages.cancel}
 					>
 						<X class="size-3" />
 					</Button>
@@ -799,10 +800,10 @@
 			<div class="mb-1 flex items-center justify-between gap-2">
 				<span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
 					<Loader2 class="size-3 shrink-0 animate-spin" />
-					<span class="truncate font-mono">Extracting {extractionFilename}</span>
+					<span class="truncate font-mono">{messages.extracting(extractionFilename)}</span>
 				</span>
 				<span class="tabular shrink-0 text-xs text-muted-foreground">
-					{extractionFilesExtracted} files
+					{messages.extractedFileCount(extractionFilesExtracted)}
 				</span>
 			</div>
 			<Progress value={100} class="h-1.5 animate-pulse" />
@@ -829,13 +830,13 @@
 	{:else if tree.files.length === 0}
 		<EmptyState
 			icon={Folder}
-			title="No files found"
-			description="Upload files to get started."
+			title={messages.noFilesFound}
+			description={messages.uploadFilesToGetStarted}
 			class="flex-1"
 		>
 			<Button variant="outline" size="sm" onclick={() => triggerUpload('')}>
 				<Upload class="size-4" />
-				Upload files
+				{messages.uploadFiles}
 			</Button>
 		</EmptyState>
 	{:else}
@@ -863,9 +864,9 @@
 	<div
 		class="flex items-center justify-between border-t bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground"
 	>
-		<span class="tabular">{flatFiles.length} items</span>
+		<span class="tabular">{messages.totalItems(flatFiles.length)}</span>
 		{#if selectedPaths.size > 0}
-			<span class="tabular">{selectedPaths.size} selected</span>
+			<span class="tabular">{messages.selectedCount(selectedPaths.size)}</span>
 		{/if}
 	</div>
 </div>
@@ -907,12 +908,12 @@
 <FileNameDialog
 	bind:open={showNewFileDialog}
 	id="new-file-name"
-	title="Create new file"
-	description="Enter a name for the new file in"
+	title={messages.createNewFile}
+	description={messages.enterANameForTheNewFileIn}
 	subject={dialogTargetPath || 'root'}
-	label="File name"
+	label={messages.fileName}
 	placeholder="example.txt"
-	confirmLabel="Create"
+	confirmLabel={messages.create}
 	bind:value={newItemName}
 	onConfirm={createNewFile}
 />
@@ -920,12 +921,12 @@
 <FileNameDialog
 	bind:open={showNewFolderDialog}
 	id="new-folder-name"
-	title="Create new folder"
-	description="Enter a name for the new folder in"
+	title={messages.createNewFolder}
+	description={messages.enterANameForTheNewFolderIn}
 	subject={dialogTargetPath || 'root'}
-	label="Folder name"
+	label={messages.folderName}
 	placeholder="new-folder"
-	confirmLabel="Create"
+	confirmLabel={messages.create}
 	bind:value={newItemName}
 	onConfirm={createNewFolder}
 />
@@ -933,48 +934,50 @@
 <FileNameDialog
 	bind:open={showRenameDialog}
 	id="rename-item"
-	title="Rename {renamingItem?.isDir ? 'folder' : 'file'}"
-	description="Enter a new name for"
+	title={messages.renameWithKind(
+		renamingItem?.isDir ? messages.folderLowercase : messages.fileLowercase
+	)}
+	description={messages.enterANewNameFor}
 	subject={renamingItem?.name ?? ''}
-	label="New name"
+	label={messages.newName}
 	placeholder={renamingItem?.name ?? ''}
-	confirmLabel="Rename"
+	confirmLabel={messages.rename}
 	bind:value={newItemName}
 	onConfirm={confirmRename}
 />
 
 <FileMoveDialog
 	bind:open={showMoveDialog}
-	title="Move {itemsLabel(selectedPaths.size)}"
-	confirmLabel="Move here"
+	title={messages.moveWithValue(itemsLabel(selectedPaths.size))}
+	confirmLabel={messages.moveHere}
 	files={tree.files}
 	onConfirm={confirmMove}
 />
 
 <FileMoveDialog
 	bind:open={showCopyDialog}
-	title="Copy {itemsLabel(selectedPaths.size)}"
-	confirmLabel="Copy here"
+	title={messages.copyWithValue(itemsLabel(selectedPaths.size))}
+	confirmLabel={messages.copyHere}
 	files={tree.files}
 	onConfirm={confirmCopy}
 />
 
 <ConfirmDialog
 	bind:open={confirmDeleteOpen}
-	title={`Delete "${deleteTarget?.name ?? ''}"?`}
+	title={messages.deleteNamed(deleteTarget?.name ?? '')}
 	description={deleteTarget?.isDir
-		? 'The folder and all its contents will be permanently deleted.'
-		: 'The file will be permanently deleted.'}
-	confirmLabel="Delete"
+		? messages.theFolderAndAllItsContentsWillBe
+		: messages.theFileWillBePermanentlyDeleted}
+	confirmLabel={messages.delete}
 	destructive
 	onConfirm={performDelete}
 />
 
 <ConfirmDialog
 	bind:open={confirmBulkDeleteOpen}
-	title="Delete {itemsLabel(bulkDeletePaths.length)}?"
-	description="The selected files and folders will be permanently deleted."
-	confirmLabel="Delete"
+	title={messages.deleteWithValue(itemsLabel(bulkDeletePaths.length))}
+	description={messages.theSelectedFilesAndFoldersWillBePermanently}
+	confirmLabel={messages.delete}
 	destructive
 	onConfirm={performBulkDelete}
 />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
@@ -123,7 +124,7 @@
 				jsonMode = false;
 				onchange?.(overrides);
 			} catch (e) {
-				jsonError = `Invalid JSON: ${e instanceof Error ? e.message : 'Unknown error'}`;
+				jsonError = messages.invalidJSON(e instanceof Error ? e.message : messages.unknownError);
 			}
 		} else {
 			jsonMode = true;
@@ -138,7 +139,7 @@
 			}
 			jsonError = '';
 		} catch (e) {
-			jsonError = `Invalid JSON: ${e instanceof Error ? e.message : 'Unknown error'}`;
+			jsonError = messages.invalidJSON(e instanceof Error ? e.message : messages.unknownError);
 		}
 	}
 
@@ -244,7 +245,7 @@
 
 	function commitLabelRows(changedKey?: string) {
 		if (changedKey && changedKey.startsWith('discopanel.')) {
-			notify.error('This namespace is reserved for system use.');
+			notify.error(messages.thisNamespaceIsReservedForSystemUse);
 		}
 		updateOverride('labels', mapFromRows(labelRows));
 	}
@@ -297,11 +298,11 @@
 			{:else}
 				<ChevronRight class="size-4" />
 			{/if}
-			<span>Docker container overrides</span>
+			<span>{messages.dockerContainerOverrides}</span>
 			{#if activeCount > 0}
 				<Badge variant="secondary" class="ml-1">{activeCount}</Badge>
 			{/if}
-			<span class="ml-1 text-xs text-muted-foreground">(advanced)</span>
+			<span class="ml-1 text-xs text-muted-foreground">{messages.advancedLabel}</span>
 		</button>
 
 		{#if showAdvanced}
@@ -314,7 +315,7 @@
 				class="h-8 gap-2"
 			>
 				<Code class="size-3.5" />
-				{jsonMode ? 'Visual editor' : 'JSON editor'}
+				{jsonMode ? messages.visualEditor : messages.jsonEditor}
 			</Button>
 		{/if}
 	</div>
@@ -345,7 +346,7 @@
 								onclick={toggleJsonMode}
 								disabled={disabled || !!jsonError}
 							>
-								Apply JSON
+								{messages.applyJSON}
 							</Button>
 						</div>
 					</div>
@@ -354,7 +355,7 @@
 				<CardContent class="space-y-6 py-5">
 					<div class="space-y-3">
 						<div class="flex items-center justify-between">
-							<Label class="text-sm font-medium">Environment variables</Label>
+							<Label class="text-sm font-medium">{messages.environmentVariables}</Label>
 							<Button
 								type="button"
 								variant="ghost"
@@ -364,7 +365,7 @@
 								class="h-7 gap-1 text-xs"
 							>
 								<Plus class="size-3" />
-								Add variable
+								{messages.addVariable}
 							</Button>
 						</div>
 						{#if envRows.length > 0}
@@ -372,23 +373,23 @@
 								<KeyValueRowsEditor
 									bind:rows={envRows}
 									variant="compact"
-									keyPlaceholder="VARIABLE_NAME"
-									valuePlaceholder="value"
-									entryLabel="variable"
+									keyPlaceholder={messages.variablename}
+									valuePlaceholder={messages.value}
+									entryLabel={messages.variable}
 									{disabled}
 									onrowchange={() => commitEnvRows()}
 								/>
 							</div>
 						{:else}
 							<div class="text-xs text-muted-foreground italic">
-								No environment variables configured
+								{messages.noEnvironmentVariablesConfigured}
 							</div>
 						{/if}
 					</div>
 
 					<div class="space-y-3">
 						<div class="flex items-center justify-between">
-							<Label class="text-sm font-medium">Volume mounts</Label>
+							<Label class="text-sm font-medium">{messages.volumeMounts}</Label>
 							<Button
 								type="button"
 								variant="ghost"
@@ -398,7 +399,7 @@
 								class="h-7 gap-1 text-xs"
 							>
 								<Plus class="size-3" />
-								Add volume
+								{messages.addVolume}
 							</Button>
 						</div>
 						{#if overrides?.volumes && overrides.volumes.length > 0}
@@ -409,7 +410,7 @@
 											<div class="grid flex-1 grid-cols-2 gap-2">
 												<PathInput
 													id="{uid}-src-{i}"
-													label="Host path"
+													label={messages.hostPath}
 													labelClass="text-xs text-muted-foreground"
 													value={volume.source}
 													onValueChange={(v) => updateVolumeField(i, 'source', v)}
@@ -417,12 +418,12 @@
 													{disabled}
 													class="h-8 text-xs"
 													roots={sourceRoots}
-													pickerTitle="Select host path"
-													pickerDescription="Pick where the mounted data lives on the host"
+													pickerTitle={messages.selectHostPath}
+													pickerDescription={messages.pickWhereTheMountedDataLivesOnThe}
 												/>
 												<PathInput
 													id="{uid}-dst-{i}"
-													label="Container path"
+													label={messages.containerPath}
 													labelClass="text-xs text-muted-foreground"
 													value={volume.target}
 													onValueChange={(v) => updateVolumeField(i, 'target', v)}
@@ -430,8 +431,8 @@
 													{disabled}
 													class="h-8 text-xs"
 													roots={targetRoots}
-													pickerTitle="Select container path"
-													pickerDescription="Pick where the data mounts inside the container"
+													pickerTitle={messages.selectContainerPath}
+													pickerDescription={messages.pickWhereTheDataMountsInsideTheContainer}
 												/>
 											</div>
 											<Button
@@ -457,7 +458,7 @@
 													{disabled}
 													class="size-3"
 												/>
-												<span class="text-xs text-muted-foreground">Read only</span>
+												<span class="text-xs text-muted-foreground">{messages.readOnlyLabel}</span>
 											</label>
 											<label class="flex items-center gap-2">
 												<input
@@ -472,7 +473,7 @@
 													{disabled}
 													class="size-3"
 												/>
-												<span class="text-xs text-muted-foreground">Pre-create dir</span>
+												<span class="text-xs text-muted-foreground">{messages.preCreateDir}</span>
 											</label>
 											<select
 												value={volume.type || 'bind'}
@@ -480,21 +481,23 @@
 												{disabled}
 												class="h-6 rounded border bg-background px-1 text-xs"
 											>
-												<option value="bind">Bind mount</option>
-												<option value="volume">Volume</option>
+												<option value="bind">{messages.bindMount}</option>
+												<option value="volume">{messages.volume}</option>
 											</select>
 										</div>
 									</div>
 								{/each}
 							</div>
 						{:else}
-							<div class="text-xs text-muted-foreground italic">No volume mounts configured</div>
+							<div class="text-xs text-muted-foreground italic">
+								{messages.noVolumeMountsConfigured}
+							</div>
 						{/if}
 					</div>
 
 					<div class="grid grid-cols-2 gap-4">
 						<div class="space-y-2">
-							<Label for="cpu-limit" class="text-sm">CPU limit (cores)</Label>
+							<Label for="cpu-limit" class="text-sm">{messages.cpuLimitCores}</Label>
 							<Input
 								id="cpu-limit"
 								type="number"
@@ -512,7 +515,7 @@
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="memory-limit" class="text-sm">Memory limit (MB)</Label>
+							<Label for="memory-limit" class="text-sm">{messages.memoryLimitMB}</Label>
 							<Input
 								id="memory-limit"
 								type="number"
@@ -532,11 +535,11 @@
 
 					<div class="grid grid-cols-2 gap-4">
 						<div class="space-y-2">
-							<Label for="network-mode" class="text-sm">Network mode</Label>
+							<Label for="network-mode" class="text-sm">{messages.networkMode}</Label>
 							<Input
 								id="network-mode"
 								type="text"
-								placeholder="bridge (default)"
+								placeholder={messages.bridgeDefault}
 								value={overrides?.networkMode || ''}
 								onchange={(e) => updateOverride('networkMode', e.currentTarget.value || undefined)}
 								{disabled}
@@ -544,7 +547,7 @@
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="restart-policy" class="text-sm">Restart policy</Label>
+							<Label for="restart-policy" class="text-sm">{messages.restartPolicy}</Label>
 							<Input
 								id="restart-policy"
 								type="text"
@@ -559,7 +562,7 @@
 					</div>
 
 					<div class="space-y-2">
-						<Label for="dns-servers" class="text-sm">DNS servers</Label>
+						<Label for="dns-servers" class="text-sm">{messages.dnsServers}</Label>
 						<Input
 							id="dns-servers"
 							type="text"
@@ -580,11 +583,11 @@
 							{disabled}
 							class="h-8 text-xs"
 						/>
-						<p class="text-xs text-muted-foreground">Comma-separated DNS server addresses</p>
+						<p class="text-xs text-muted-foreground">{messages.commaSeparatedDNSServerAddresses}</p>
 					</div>
 
 					<div class="space-y-3">
-						<Label class="text-sm font-medium">Security</Label>
+						<Label class="text-sm font-medium">{messages.security}</Label>
 						<div class="flex flex-wrap gap-4 pl-1">
 							<label class="flex items-center gap-2">
 								<Switch
@@ -592,18 +595,18 @@
 									onCheckedChange={(checked) => updateOverride('privileged', checked)}
 									{disabled}
 								/>
-								<span class="text-sm">Privileged mode</span>
+								<span class="text-sm">{messages.privilegedMode}</span>
 							</label>
 						</div>
 					</div>
 
 					<div class="grid grid-cols-2 gap-4">
 						<div class="space-y-2">
-							<Label for="user" class="text-sm">Run as user</Label>
+							<Label for="user" class="text-sm">{messages.runAsUser}</Label>
 							<Input
 								id="user"
 								type="text"
-								placeholder="1000:1000 or username"
+								placeholder={messages.text10001000OrUsername}
 								value={overrides?.user || ''}
 								onchange={(e) => updateOverride('user', e.currentTarget.value || undefined)}
 								{disabled}
@@ -611,7 +614,7 @@
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="entrypoint" class="text-sm">Entrypoint</Label>
+							<Label for="entrypoint" class="text-sm">{messages.entrypoint}</Label>
 							<Input
 								id="entrypoint"
 								type="text"
@@ -637,7 +640,7 @@
 
 					<div class="space-y-3">
 						<div class="flex items-center justify-between">
-							<Label class="text-sm font-medium">Labels</Label>
+							<Label class="text-sm font-medium">{messages.labels}</Label>
 							<Button
 								type="button"
 								variant="ghost"
@@ -647,7 +650,7 @@
 								class="h-7 gap-1 text-xs"
 							>
 								<Plus class="size-3" />
-								Add label
+								{messages.addLabel}
 							</Button>
 						</div>
 						{#if labelRows.length > 0}
@@ -656,23 +659,23 @@
 									bind:rows={labelRows}
 									variant="compact"
 									keyPlaceholder="label.name"
-									valuePlaceholder="value"
-									entryLabel="label"
+									valuePlaceholder={messages.value}
+									entryLabel={messages.label}
 									{disabled}
 									onrowchange={(key) => commitLabelRows(key)}
 								/>
 							</div>
 						{:else}
-							<div class="text-xs text-muted-foreground italic">No labels configured</div>
+							<div class="text-xs text-muted-foreground italic">{messages.noLabelsConfigured}</div>
 						{/if}
 					</div>
 
 					<div class="space-y-3">
-						<Label for="log-driver" class="text-sm">Log Driver</Label>
+						<Label for="log-driver" class="text-sm">{messages.logDriver}</Label>
 						<Input
 							id="log-driver"
 							type="text"
-							placeholder="panel default"
+							placeholder={messages.panelDefault}
 							value={overrides?.logDriver || ''}
 							onchange={(e) => {
 								const value = e.currentTarget.value;
@@ -689,8 +692,7 @@
 
 					{#if overrides?.extraHosts?.length || overrides?.securityOpt?.length || overrides?.workingDir || overrides?.command?.length || overrides?.readOnly || overrides?.shmSize}
 						<p class="text-xs text-muted-foreground">
-							Extra hosts, security options, working dir, command, read-only root, and shm size are
-							set. Edit them in the JSON editor.
+							{messages.extraHostsSecurityOptionsWorkingDirCommandRead}
 						</p>
 					{/if}
 				</CardContent>

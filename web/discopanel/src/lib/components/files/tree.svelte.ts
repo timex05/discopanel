@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { SvelteSet } from 'svelte/reactivity';
 import { rpcClient } from '$lib/api/rpc-client';
 import { notify } from '$lib/stores/activity.svelte';
@@ -102,7 +103,7 @@ export class FileTreeState {
 			});
 			this.files = response.files;
 		} catch {
-			notify.error('Failed to load files');
+			notify.error(messages.failedToLoadFiles);
 		} finally {
 			this.loading = false;
 		}

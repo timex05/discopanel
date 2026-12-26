@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Alert, AlertDescription } from '$lib/components/ui/alert';
@@ -55,8 +56,8 @@
 		if (!checkin?.enabled) return '';
 		if (checkin.lastError) return checkin.lastError;
 		return checkin.lastHeartbeatAt
-			? `Last check-in ${formatRelative(checkin.lastHeartbeatAt)}`
-			: 'First check-in pending';
+			? messages.lastCheckIn(formatRelative(checkin.lastHeartbeatAt))
+			: messages.firstCheckInPending;
 	});
 
 	// Pass generated diagnostic report to diagnostics panel
@@ -75,10 +76,10 @@
 	let loadingServers = $state(true);
 
 	const BUNDLE_CONTENTS = [
-		{ icon: ScrollText, label: 'Panel and server logs' },
-		{ icon: FileArchive, label: 'Configs and system info' },
-		{ icon: Database, label: 'Database snapshot' },
-		{ icon: Stethoscope, label: 'Diagnostics run' }
+		{ icon: ScrollText, label: messages.panelAndServerLogs },
+		{ icon: FileArchive, label: messages.configsAndSystemInfo },
+		{ icon: Database, label: messages.databaseSnapshot },
+		{ icon: Stethoscope, label: messages.diagnosticsRun }
 	];
 
 	onMount(async () => {
@@ -99,7 +100,7 @@
 			checkin = await rpcClient.support.getTelemetrySettings({}, silentCallOptions);
 			checkinEnabled = checkin.enabled;
 		} catch (error) {
-			checkinError = rpcErrorMessage(error, 'Failed to load the discohaus relay');
+			checkinError = rpcErrorMessage(error, messages.failedToLoadTheDiscohausRelay);
 		} finally {
 			loadingCheckin = false;
 		}
@@ -111,13 +112,13 @@
 		savingCheckin = true;
 		try {
 			const res = await rpcClient.support.updateTelemetrySettings({ enabled }, silentCallOptions);
-			if (!res.settings) throw new Error('The panel did not return the relay');
+			if (!res.settings) throw new Error(messages.thePanelDidNotReturnTheRelay);
 			checkin = res.settings;
 			checkinEnabled = res.settings.enabled;
 		} catch (error) {
 			checkinEnabled = previous;
-			const message = rpcErrorMessage(error, 'Unknown error occurred');
-			notify.error('Failed to update the discohaus relay', { description: message });
+			const message = rpcErrorMessage(error, messages.unknownErrorOccurred);
+			notify.error(messages.failedToUpdateTheDiscohausRelay, { description: message });
 		} finally {
 			savingCheckin = false;
 		}
@@ -196,8 +197,8 @@
 			if (result.diagnostics) diagReport = result.diagnostics;
 			if (result.state === SupportBundleState.FAILED) {
 				notify.error(
-					upload ? 'Failed to upload support bundle' : 'Failed to generate support bundle',
-					{ description: result.message || 'Unknown error occurred' }
+					upload ? messages.failedToUploadSupportBundle : messages.failedToGenerateSupportBundle,
+					{ description: result.message || messages.unknownErrorOccurred }
 				);
 				return;
 			}
@@ -208,19 +209,19 @@
 				githubUsername = '';
 				issueDescription = '';
 				stepsToReproduce = '';
-				notify.success('Support bundle uploaded', {
-					description: 'Keep the reference ID for your support request.'
+				notify.success(messages.supportBundleUploaded, {
+					description: messages.keepTheReferenceIDForYourSupportRequest
 				});
 			} else {
 				bundlePath = bundleId;
-				notify.success('Support bundle ready', {
-					description: 'Click download to save the archive.'
+				notify.success(messages.supportBundleReady, {
+					description: messages.clickDownloadToSaveTheArchive
 				});
 			}
 		} catch (error) {
-			const message = rpcErrorMessage(error, 'Unknown error occurred');
+			const message = rpcErrorMessage(error, messages.unknownErrorOccurred);
 			const action = upload ? 'upload' : 'generate';
-			notify.error(`Failed to ${action} support bundle`, {
+			notify.error(messages.failedToSupportBundle(action), {
 				description: message
 			});
 		} finally {
@@ -243,10 +244,10 @@
 			a.download = response.filename;
 			a.click();
 			bundlePath = null;
-			notify.success('Support bundle download started');
+			notify.success(messages.supportBundleDownloadStarted);
 		} catch (error) {
-			const message = rpcErrorMessage(error, 'Unknown error occurred');
-			notify.error('Failed to download support bundle', {
+			const message = rpcErrorMessage(error, messages.unknownErrorOccurred);
+			notify.error(messages.failedToDownloadSupportBundle, {
 				description: message
 			});
 		}
@@ -256,9 +257,9 @@
 		if (!referenceId) return;
 		const success = await copyToClipboard(referenceId);
 		if (success) {
-			notify.success('Reference ID copied to clipboard');
+			notify.success(messages.referenceIDCopiedToClipboard);
 		} else {
-			notify.error('Failed to copy to clipboard');
+			notify.error(messages.failedToCopyToClipboard);
 		}
 	}
 </script>
@@ -266,9 +267,9 @@
 <div class="space-y-4">
 	<section class="overflow-hidden rounded-xl border bg-card">
 		<header class="border-b bg-muted/30 px-4 py-3">
-			<h3 class="text-sm font-semibold">Support bundle</h3>
+			<h3 class="text-sm font-semibold">{messages.supportBundle}</h3>
 			<p class="mt-0.5 text-xs text-muted-foreground">
-				Package diagnostic data to troubleshoot issues, locally or with the DiscoPanel team
+				{messages.packageDiagnosticDataToTroubleshootIssuesLocallyOr}
 			</p>
 		</header>
 
@@ -285,21 +286,21 @@
 		</div>
 
 		<div class="border-b px-4 py-4">
-			<p class="text-sm font-medium">Contact and issue details</p>
+			<p class="text-sm font-medium">{messages.contactAndIssueDetails}</p>
 			<p class="mt-0.5 mb-4 text-xs text-muted-foreground">
-				Optional, but helps the team follow up on an uploaded bundle
+				{messages.optionalButHelpsTheTeamFollowUpOn}
 			</p>
 
 			<div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
 				<div class="space-y-2">
 					<Label for="discord" class="flex items-center gap-2 text-sm font-medium">
 						<User class="size-3.5" />
-						Discord username
+						{messages.discordUsername}
 					</Label>
 					<Input
 						id="discord"
 						type="text"
-						placeholder="username"
+						placeholder={messages.usernameLowercase}
 						bind:value={discordUsername}
 						class="h-9"
 					/>
@@ -308,12 +309,12 @@
 				<div class="space-y-2">
 					<Label for="email" class="flex items-center gap-2 text-sm font-medium">
 						<Mail class="size-3.5" />
-						Email
+						{messages.email}
 					</Label>
 					<Input
 						id="email"
 						type="email"
-						placeholder="you@example.com"
+						placeholder={messages.youExampleCom}
 						bind:value={email}
 						class="h-9"
 					/>
@@ -322,12 +323,12 @@
 				<div class="space-y-2">
 					<Label for="github" class="flex items-center gap-2 text-sm font-medium">
 						<Github class="size-3.5" />
-						GitHub username
+						{messages.gitHubUsername}
 					</Label>
 					<Input
 						id="github"
 						type="text"
-						placeholder="username"
+						placeholder={messages.usernameLowercase}
 						bind:value={githubUsername}
 						class="h-9"
 					/>
@@ -336,10 +337,10 @@
 
 			<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<div class="space-y-2">
-					<Label for="description" class="text-sm font-medium">Issue description</Label>
+					<Label for="description" class="text-sm font-medium">{messages.issueDescription}</Label>
 					<Textarea
 						id="description"
-						placeholder="What went wrong, and what you expected instead"
+						placeholder={messages.whatWentWrongAndWhatYouExpectedInstead}
 						bind:value={issueDescription}
 						rows={3}
 						class="resize-none"
@@ -347,7 +348,7 @@
 				</div>
 
 				<div class="space-y-2">
-					<Label for="steps" class="text-sm font-medium">Steps to reproduce</Label>
+					<Label for="steps" class="text-sm font-medium">{messages.stepsToReproduce}</Label>
 					<Textarea
 						id="steps"
 						placeholder="1. Go to...&#10;2. Click on...&#10;3. See error..."
@@ -366,12 +367,12 @@
 				onclick={() => (serverSectionExpanded = !serverSectionExpanded)}
 			>
 				<div class="min-w-0">
-					<p class="text-sm font-medium">Servers</p>
+					<p class="text-sm font-medium">{messages.servers}</p>
 					<p class="mt-0.5 text-xs text-muted-foreground">
 						{#if selectedServerIds.size === 0}
-							All servers included
+							{messages.allServersIncluded}
 						{:else}
-							{selectedServerIds.size} of {servers.length} selected
+							{messages.ofSelected({ size: selectedServerIds.size, length: servers.length })}
 						{/if}
 					</p>
 				</div>
@@ -387,21 +388,21 @@
 					{#if loadingServers}
 						<div class="flex items-center justify-center py-4">
 							<Loader2 class="size-5 animate-spin text-muted-foreground" />
-							<span class="ml-2 text-sm text-muted-foreground">Loading servers...</span>
+							<span class="ml-2 text-sm text-muted-foreground">{messages.loadingServers}</span>
 						</div>
 					{:else if servers.length === 0}
 						<p class="py-4 text-center text-sm text-muted-foreground">
-							No servers found. Panel logs and configs are still included.
+							{messages.noServersFoundPanelLogsAndConfigsAre}
 						</p>
 					{:else}
 						<div class="space-y-3">
 							<div class="flex items-center justify-between gap-3">
 								<p class="text-xs text-muted-foreground">
-									Pick servers to limit the bundle to their logs and configs
+									{messages.pickServersToLimitTheBundleToTheir}
 								</p>
 								<div class="flex gap-2">
 									<Button variant="ghost" size="sm" class="h-7 text-xs" onclick={selectAllServers}>
-										Select all
+										{messages.selectAll}
 									</Button>
 									<Button
 										variant="ghost"
@@ -410,7 +411,7 @@
 										onclick={clearServerSelection}
 										disabled={selectedServerIds.size === 0}
 									>
-										Clear
+										{messages.clear}
 									</Button>
 								</div>
 							</div>
@@ -432,7 +433,7 @@
 										<div class="min-w-0 flex-1">
 											<p class="truncate text-sm font-medium">{server.name}</p>
 											<p class="truncate text-xs text-muted-foreground">
-												{server.mcVersion || 'Unknown version'}
+												{server.mcVersion || messages.unknownVersion}
 											</p>
 										</div>
 									</button>
@@ -446,7 +447,7 @@
 
 		<div class="flex flex-wrap items-center justify-between gap-3 bg-muted/20 px-4 py-3">
 			<p class="text-xs text-muted-foreground">
-				Download first if you want to read through the configs and logs before uploading
+				{messages.downloadFirstIfYouWantToReadThrough}
 			</p>
 			<div class="flex flex-wrap gap-2">
 				<Button
@@ -457,19 +458,19 @@
 				>
 					{#if generating && !uploading}
 						<Loader2 class="size-4 animate-spin" />
-						Generating...
+						{messages.generating}
 					{:else}
 						<Download class="size-4" />
-						Generate & download
+						{messages.generateDownload}
 					{/if}
 				</Button>
 				<Button onclick={() => generateBundle(true)} disabled={generating || uploading} size="sm">
 					{#if uploading}
 						<Loader2 class="size-4 animate-spin" />
-						Uploading...
+						{messages.uploadingLabel}
 					{:else}
 						<Send class="size-4" />
-						Upload to support
+						{messages.uploadToSupport}
 					{/if}
 				</Button>
 			</div>
@@ -482,15 +483,15 @@
 			<div class="flex items-center justify-between gap-3">
 				<div>
 					<AlertDescription class="font-medium text-foreground">
-						Support bundle ready for download
+						{messages.supportBundleReadyForDownload}
 					</AlertDescription>
 					<AlertDescription class="mt-1 text-xs text-muted-foreground">
-						The archive is deleted from the panel once downloaded
+						{messages.theArchiveIsDeletedFromThePanelOnce}
 					</AlertDescription>
 				</div>
 				<Button onclick={downloadBundle} size="sm" variant="outline" class="shrink-0">
 					<Download class="size-4" />
-					Download now
+					{messages.downloadNow}
 				</Button>
 			</div>
 		</Alert>
@@ -501,17 +502,16 @@
 			<CheckCircle2 class="size-4 text-status-ok" />
 			<div class="min-w-0 space-y-3">
 				<div>
-					<p class="font-medium text-foreground">Support bundle uploaded</p>
+					<p class="font-medium text-foreground">{messages.supportBundleUploaded}</p>
 					<p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-						Quote the reference ID when you ask for help on Discord, open a GitHub issue, or contact
-						support directly.
+						{messages.quoteTheReferenceIDWhenYouAskFor}
 						<a
 							href="https://discopanel.app"
 							target="_blank"
 							rel="noopener noreferrer"
 							class="inline-flex items-center gap-1 text-primary hover:underline"
 						>
-							For more info and links to Discord/Github, please visit discopanel.app
+							{messages.forMoreInfoAndLinksToDiscordGithub}
 							<ExternalLink class="size-3" />
 						</a>
 					</p>
@@ -519,13 +519,13 @@
 				<div
 					class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-background/60 py-2 pr-2 pl-3"
 				>
-					<span class="stat-label shrink-0">Reference ID</span>
+					<span class="stat-label shrink-0">{messages.referenceID}</span>
 					<code class="min-w-0 flex-1 font-mono text-sm font-semibold text-foreground select-all">
 						{referenceId}
 					</code>
 					<Button onclick={copyReferenceId} size="sm" variant="outline" class="shrink-0">
 						<Copy class="size-3.5" />
-						Copy
+						{messages.copy}
 					</Button>
 				</div>
 			</div>
@@ -537,18 +537,18 @@
 	<section class="rounded-xl border bg-card">
 		<SettingRow
 			id="hub-relay"
-			label="DiscoHaus Support Sync"
-			description="Sync with DiscoHaus for release updates, notices, and other support features"
+			label={messages.discoHausSupportSync}
+			description={messages.syncWithDiscoHausForReleaseUpdatesNoticesAnd}
 		>
 			<div class="flex h-9 items-center gap-2 sm:justify-end">
 				{#if loadingCheckin}
 					<Loader2 class="size-4 animate-spin text-muted-foreground" />
 				{:else if checkinError}
-					<Button variant="outline" size="sm" onclick={loadCheckin}>Retry</Button>
+					<Button variant="outline" size="sm" onclick={loadCheckin}>{messages.retry}</Button>
 				{:else if checkin?.managed}
-					<Badge variant="secondary">Managed by discohaus</Badge>
+					<Badge variant="secondary">{messages.managedByDiscohaus}</Badge>
 				{:else if checkin?.configDisabled}
-					<Badge variant="outline">Disabled in config</Badge>
+					<Badge variant="outline">{messages.disabledInConfig}</Badge>
 				{:else if canEdit}
 					<Switch
 						id="hub-checkin"
@@ -557,7 +557,7 @@
 						disabled={savingCheckin}
 					/>
 				{:else}
-					<Badge variant="outline">{checkin?.enabled ? 'On' : 'Off'}</Badge>
+					<Badge variant="outline">{checkin?.enabled ? messages.on : messages.off}</Badge>
 				{/if}
 			</div>
 			{#if checkinError}

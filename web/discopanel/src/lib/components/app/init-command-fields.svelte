@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { Checkbox } from '$lib/components/ui/checkbox';
@@ -18,28 +19,30 @@
 
 <div class="space-y-3 rounded-lg border bg-card p-4">
 	<div class="space-y-1.5">
-		<Label for="{uid}-command">Command</Label>
+		<Label for="{uid}-command">{messages.command}</Label>
 		<Input
 			id="{uid}-command"
 			bind:value={command}
-			placeholder="sh -c 'sed -i ...'"
+			placeholder={messages.shCSedI}
 			class="font-mono"
 		/>
 		<p class="text-xs text-muted-foreground">
-			Shell command to exec inside the container after start
+			{messages.shellCommandToExecInsideTheContainerAfter}
 		</p>
 	</div>
 	<div class="grid gap-4 sm:grid-cols-2">
 		<div class="space-y-1.5">
-			<Label for="{uid}-delay">Delay (seconds)</Label>
+			<Label for="{uid}-delay">{messages.delaySeconds}</Label>
 			<Input id="{uid}-delay" type="number" bind:value={delay} min={0} />
-			<p class="text-xs text-muted-foreground">Seconds to wait after start before running</p>
+			<p class="text-xs text-muted-foreground">{messages.secondsToWaitAfterStartBeforeRunning}</p>
 		</div>
 		<label class="flex cursor-pointer items-center gap-2 sm:pt-6">
 			<Checkbox bind:checked={restartAfterInit} />
 			<div>
-				<span class="text-sm font-medium">Restart after init</span>
-				<p class="text-xs text-muted-foreground">Restart the container after the command runs</p>
+				<span class="text-sm font-medium">{messages.restartAfterInit}</span>
+				<p class="text-xs text-muted-foreground">
+					{messages.restartTheContainerAfterTheCommandRuns}
+				</p>
 			</div>
 		</label>
 	</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { Network, Star } from '@lucide/svelte';
 	import type { LaneChip, ListenerNodeData } from '../topology-data';
@@ -41,16 +42,16 @@
 		<span class="size-2 shrink-0 rounded-full {DOT[d.state]}"></span>
 	</div>
 	<div class="mt-1 flex items-center gap-2 pl-6">
-		<span class="text-[11px] text-muted-foreground">listener</span>
+		<span class="text-[11px] text-muted-foreground">{messages.listenerLowercase}</span>
 		<span class="font-mono text-[11px] text-muted-foreground">:{d.port}</span>
 		{#if d.panel}
-			<span class="text-[11px] text-muted-foreground">panel</span>
+			<span class="text-[11px] text-muted-foreground">{messages.panel}</span>
 		{/if}
 		{#if d.autoCreated}
-			<span class="text-[11px] text-muted-foreground">auto</span>
+			<span class="text-[11px] text-muted-foreground">{messages.auto}</span>
 		{/if}
 		{#if d.lanes.length === 0}
-			<span class="text-[11px] text-muted-foreground">no lanes</span>
+			<span class="text-[11px] text-muted-foreground">{messages.noLanes}</span>
 		{/if}
 	</div>
 	{#if d.lanes.length > 0}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -27,23 +28,23 @@
 	const TABS = [
 		{
 			key: 'server-defaults',
-			label: 'Server defaults',
-			desc: 'Default properties applied to newly created servers'
+			label: messages.serverDefaults,
+			desc: messages.defaultPropertiesAppliedToNewlyCreatedServers
 		},
 		{
 			key: 'network',
-			label: 'Network',
-			desc: 'Live map of listeners, routes, and everything they reach'
+			label: messages.network,
+			desc: messages.liveMapOfListenersRoutesAndEverythingThey
 		},
-		{ key: 'auth', label: 'Auth', desc: 'Login methods, registration, and single sign-on' },
-		{ key: 'logs', label: 'Logs', desc: 'Live DiscoPanel application logs' },
+		{ key: 'auth', label: messages.auth, desc: messages.loginMethodsRegistrationAndSingleSignOn },
+		{ key: 'logs', label: messages.logs, desc: messages.liveDiscoPanelApplicationLogs },
 		{
 			key: 'support',
-			label: 'Support',
-			desc: 'Support bundles and diagnostics for troubleshooting'
+			label: messages.support,
+			desc: messages.supportBundlesAndDiagnosticsForTroubleshooting
 		},
-		{ key: 'users', label: 'Users', desc: 'Accounts, roles, and registration invites' },
-		{ key: 'roles', label: 'Roles', desc: 'Permission sets assignable to users' }
+		{ key: 'users', label: messages.users, desc: messages.accountsRolesAndRegistrationInvites },
+		{ key: 'roles', label: messages.roles, desc: messages.permissionSetsAssignableToUsers }
 	] as const;
 
 	let globalConfig = $state<PropertyCategory[]>([]);
@@ -95,7 +96,7 @@
 			const response = await rpcClient.properties.getGlobalSettings({});
 			globalConfig = response.categories;
 		} catch (error) {
-			notify.error('Failed to load global settings');
+			notify.error(messages.failedToLoadGlobalSettings);
 			console.error(error);
 		} finally {
 			loading = false;
@@ -110,9 +111,9 @@
 			});
 
 			globalConfig = response.categories;
-			notify.success('Global settings saved successfully');
+			notify.success(messages.globalSettingsSavedSuccessfully);
 		} catch (error) {
-			notify.error('Failed to save global settings');
+			notify.error(messages.failedToSaveGlobalSettings);
 			console.error(error);
 		} finally {
 			saving = false;
@@ -135,16 +136,16 @@
 </script>
 
 <svelte:head>
-	<title>Settings · DiscoPanel</title>
+	<title>{messages.settingsDiscoPanel}</title>
 </svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col">
 	<TabRail tabs={visibleTabs} value={activeTab} onValueChange={setTab}>
 		{#snippet header()}
 			<PageHeader
-				title="Settings"
+				title={messages.settings}
 				description={visibleTabs.find((t) => t.key === activeTab)?.desc ??
-					'Configure DiscoPanel and default server settings'}
+					messages.configureDiscopanelAndDefaultServerSettings}
 				class="pt-5 pb-4"
 			/>
 		{/snippet}
@@ -184,8 +185,8 @@
 					<div class="rounded-lg border bg-card">
 						<EmptyState
 							icon={Settings}
-							title="No settings available"
-							description="You do not have permission to view any settings sections."
+							title={messages.noSettingsAvailable}
+							description={messages.youDoNotHavePermissionToViewAny}
 						/>
 					</div>
 				{/if}

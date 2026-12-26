@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { create } from '@bufbuild/protobuf';
@@ -99,9 +100,9 @@
 			if (response.config) {
 				applyConfig(response.config);
 			}
-			notify.success('Authentication settings updated');
+			notify.success(messages.authenticationSettingsUpdated);
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to update settings');
+			notify.error(error instanceof Error ? error.message : messages.failedToUpdateSettings);
 		} finally {
 			saving = false;
 		}
@@ -135,16 +136,16 @@
 	<div class="space-y-4">
 		<section class="overflow-hidden rounded-xl border bg-card">
 			<header class="border-b bg-muted/30 px-4 py-3">
-				<h3 class="text-sm font-semibold">Authentication</h3>
-				<p class="mt-0.5 text-xs text-muted-foreground">Login methods and access controls</p>
+				<h3 class="text-sm font-semibold">{messages.authentication}</h3>
+				<p class="mt-0.5 text-xs text-muted-foreground">{messages.loginMethodsAndAccessControls}</p>
 			</header>
 
 			<div class="divide-y">
 				<SettingRow
 					id="local-auth"
 					controlId="local-auth-input"
-					label="Local authentication"
-					description="Username and password login against the panel's own user database"
+					label={messages.localAuthentication}
+					description={messages.usernameAndPasswordLoginAgainstThePanelS}
 					modified={config != null && localAuthEnabled !== config.localAuthEnabled}
 				>
 					<div class="flex h-9 items-center sm:justify-end">
@@ -159,7 +160,7 @@
 								disabled={saving}
 							/>
 						{:else}
-							{@render stateBadge(localAuthEnabled, 'Enabled', 'Disabled')}
+							{@render stateBadge(localAuthEnabled, messages.enabled, messages.disabledLabel)}
 						{/if}
 					</div>
 				</SettingRow>
@@ -167,8 +168,8 @@
 				<SettingRow
 					id="allow-registration"
 					controlId="allow-registration-input"
-					label="User registration"
-					description="Allow new users to create their own accounts on the login page"
+					label={messages.userRegistration}
+					description={messages.allowNewUsersToCreateTheirOwnAccounts}
 					modified={config != null && allowRegistration !== config.allowRegistration}
 					dimmed={!localAuthEnabled}
 				>
@@ -183,7 +184,7 @@
 								disabled={saving || !localAuthEnabled}
 							/>
 						{:else}
-							{@render stateBadge(allowRegistration, 'Allowed', 'Disabled')}
+							{@render stateBadge(allowRegistration, messages.allowed, messages.disabledLabel)}
 						{/if}
 					</div>
 				</SettingRow>
@@ -191,8 +192,8 @@
 				<SettingRow
 					id="anonymous-access"
 					controlId="anonymous-access-input"
-					label="Anonymous access"
-					description="Limited read-only browsing without signing in"
+					label={messages.anonymousAccess}
+					description={messages.limitedReadOnlyBrowsingWithoutSigningIn}
 					modified={config != null && anonymousAccess !== config.anonymousAccess}
 				>
 					<div class="flex h-9 items-center sm:justify-end">
@@ -206,7 +207,7 @@
 								disabled={saving}
 							/>
 						{:else}
-							{@render stateBadge(anonymousAccess, 'Enabled', 'Disabled')}
+							{@render stateBadge(anonymousAccess, messages.enabled, messages.disabledLabel)}
 						{/if}
 					</div>
 				</SettingRow>
@@ -214,8 +215,8 @@
 				<SettingRow
 					id="session-timeout"
 					controlId="session-timeout-input"
-					label="Session timeout"
-					description="How long a login session stays valid before users must sign in again"
+					label={messages.sessionTimeout}
+					description={messages.howLongALoginSessionStaysValidBefore}
 					modified={config != null &&
 						Math.round(sessionTimeoutHours * 3600) !== config.sessionTimeout}
 				>
@@ -230,11 +231,11 @@
 								bind:value={sessionTimeoutHours}
 								disabled={saving}
 							/>
-							<span class="text-sm text-muted-foreground">hours</span>
+							<span class="text-sm text-muted-foreground">{messages.hours}</span>
 						</div>
 					{:else}
 						<div class="flex h-9 items-center sm:justify-end">
-							<Badge variant="outline">{sessionTimeoutHours}h</Badge>
+							<Badge variant="outline">{messages.h(sessionTimeoutHours)}</Badge>
 						</div>
 					{/if}
 				</SettingRow>
@@ -244,7 +245,7 @@
 				<div class="flex items-center justify-end gap-2 border-t bg-muted/20 px-4 py-3">
 					<Button variant="outline" size="sm" onclick={discardChanges} disabled={saving}>
 						<RotateCcw class="size-4" />
-						Discard
+						{messages.discard}
 					</Button>
 					<Button size="sm" onclick={saveSettings} disabled={saving}>
 						{#if saving}
@@ -252,7 +253,7 @@
 						{:else}
 							<Save class="size-4" />
 						{/if}
-						Save changes
+						{messages.saveChanges}
 					</Button>
 				</div>
 			{/if}
@@ -263,18 +264,18 @@
 				class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3"
 			>
 				<div class="min-w-0">
-					<h3 class="text-sm font-semibold">Single sign-on</h3>
+					<h3 class="text-sm font-semibold">{messages.singleSignOn}</h3>
 					<p class="mt-0.5 text-xs text-muted-foreground">
-						OIDC integration with an external identity provider
+						{messages.oidcIntegrationWithAnExternalIdentityProvider}
 					</p>
 				</div>
 				{#if cfg.oidcEnabled}
 					<Badge variant="outline" class="border-status-ok/25 bg-status-ok/10 text-status-ok">
 						<Check class="size-3" />
-						Connected
+						{messages.connectedLabel}
 					</Badge>
 				{:else}
-					<Badge variant="outline">Not configured</Badge>
+					<Badge variant="outline">{messages.notConfigured}</Badge>
 				{/if}
 			</header>
 
@@ -285,7 +286,7 @@
 							<div
 								class="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline"
 							>
-								<Label class="text-xs text-muted-foreground">Issuer URI</Label>
+								<Label class="text-xs text-muted-foreground">{messages.issuerURI}</Label>
 								<p class="font-mono text-sm break-all">{cfg.oidcIssuerUri}</p>
 							</div>
 						{/if}
@@ -293,7 +294,7 @@
 							<div
 								class="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline"
 							>
-								<Label class="text-xs text-muted-foreground">Client ID</Label>
+								<Label class="text-xs text-muted-foreground">{messages.clientID}</Label>
 								<p class="font-mono text-sm break-all">{cfg.oidcClientId}</p>
 							</div>
 						{/if}
@@ -301,7 +302,7 @@
 							<div
 								class="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline"
 							>
-								<Label class="text-xs text-muted-foreground">Redirect URL</Label>
+								<Label class="text-xs text-muted-foreground">{messages.redirectURL}</Label>
 								<p class="font-mono text-sm break-all">{cfg.oidcRedirectUrl}</p>
 							</div>
 						{/if}
@@ -309,7 +310,7 @@
 							<div
 								class="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline"
 							>
-								<Label class="text-xs text-muted-foreground">Scopes</Label>
+								<Label class="text-xs text-muted-foreground">{messages.scopes}</Label>
 								<div class="flex flex-wrap gap-1.5">
 									{#each cfg.oidcScopes as scope (scope)}
 										<Badge variant="secondary" class="text-xs">{scope}</Badge>
@@ -321,7 +322,7 @@
 							<div
 								class="grid gap-1 px-3.5 py-2.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline"
 							>
-								<Label class="text-xs text-muted-foreground">Role claim</Label>
+								<Label class="text-xs text-muted-foreground">{messages.roleClaim}</Label>
 								<p class="font-mono text-sm">{cfg.oidcRoleClaim}</p>
 							</div>
 						{/if}
@@ -332,11 +333,10 @@
 							<Globe class="mt-0.5 size-5 shrink-0 text-muted-foreground" />
 							<div class="min-w-0 text-sm text-muted-foreground">
 								<p>
-									OIDC lets users sign in with external identity providers like Keycloak, Authelia,
-									Google, or any OpenID Connect compatible service.
+									{messages.oidcLetsUsersSignInWithExternalIdentity}
 								</p>
 								<p class="mt-1 text-xs">
-									It must be configured outside the UI using one of the methods below.
+									{messages.itMustBeConfiguredOutsideTheUIUsing}
 								</p>
 							</div>
 						</div>
@@ -346,7 +346,7 @@
 								<AccordionTrigger class="text-sm">
 									<span class="flex items-center gap-2">
 										<FileCode class="size-4" />
-										config.yaml
+										{messages.configYaml}
 									</span>
 								</AccordionTrigger>
 								<AccordionContent>
@@ -368,7 +368,7 @@
 								<AccordionTrigger class="text-sm">
 									<span class="flex items-center gap-2">
 										<Container class="size-4" />
-										Docker Compose
+										{messages.dockerCompose}
 									</span>
 								</AccordionTrigger>
 								<AccordionContent>
@@ -391,7 +391,7 @@
 								<AccordionTrigger class="text-sm">
 									<span class="flex items-center gap-2">
 										<Terminal class="size-4" />
-										Environment variables
+										{messages.environmentVariables}
 									</span>
 								</AccordionTrigger>
 								<AccordionContent>
@@ -409,11 +409,12 @@
 						</Accordion>
 
 						<p class="text-xs text-muted-foreground">
-							Provider examples are available in the <a
+							{messages.providerExamplesAreAvailableInThe}
+							<a
 								href="https://docs.discopanel.app/introduction/"
 								target="_blank"
 								rel="noopener noreferrer"
-								class="underline hover:text-foreground">DiscoPanel docs</a
+								class="underline hover:text-foreground">{messages.discoPanelDocs}</a
 							>.
 						</p>
 					</div>

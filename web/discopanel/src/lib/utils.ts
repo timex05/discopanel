@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import type { DockerImage } from './proto/discopanel/v1/minecraft_pb';
@@ -82,10 +83,10 @@ export async function encodeIconUpload(file: File): Promise<Uint8Array<ArrayBuff
 	canvas.width = Math.max(1, Math.round(bitmap.width * scale));
 	canvas.height = Math.max(1, Math.round(bitmap.height * scale));
 	const ctx = canvas.getContext('2d');
-	if (!ctx) throw new Error('Canvas is unavailable');
+	if (!ctx) throw new Error(messages.canvasIsUnavailable);
 	ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 	bitmap.close();
 	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-	if (!blob) throw new Error('Could not encode the icon');
+	if (!blob) throw new Error(messages.couldNotEncodeTheIcon);
 	return new Uint8Array(await blob.arrayBuffer());
 }

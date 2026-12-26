@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
@@ -54,22 +55,21 @@
 	} from '@lucide/svelte';
 	import { type Server, ServerStatus, ModLoader } from '$lib/proto/discopanel/v1/storage_pb';
 
-	const DELETE_WARNING =
-		'This permanently removes the container, all server files, the world, and every mod and configuration.\nThis cannot be undone.';
+	const DELETE_WARNING = messages.thisPermanentlyRemovesTheContainerAllServerFiles;
 
 	type SortKey = 'activity' | 'name' | 'players' | 'status';
 	const SORT_OPTIONS: { key: SortKey; label: string }[] = [
-		{ key: 'activity', label: 'Activity' },
-		{ key: 'name', label: 'Name' },
-		{ key: 'players', label: 'Players' },
-		{ key: 'status', label: 'Status' }
+		{ key: 'activity', label: messages.activity },
+		{ key: 'name', label: messages.name },
+		{ key: 'players', label: messages.playersLabel },
+		{ key: 'status', label: messages.status }
 	];
 
 	const FILTERS = [
-		{ key: 'all', label: 'All' },
-		{ key: 'active', label: 'Active' },
-		{ key: 'stopped', label: 'Stopped' },
-		{ key: 'issues', label: 'Issues' }
+		{ key: 'all', label: messages.all },
+		{ key: 'active', label: messages.active },
+		{ key: 'stopped', label: messages.stopped },
+		{ key: 'issues', label: messages.issues }
 	] as const;
 
 	let servers = $derived($serversStore);
@@ -187,9 +187,9 @@
 		try {
 			await rpcClient.server.deleteServer({ id: deleteTarget.id }, silentCallOptions);
 			serversStore.removeServer(deleteTarget.id);
-			notify.success(`Deleted ${deleteTarget.name}`);
+			notify.success(messages.deleted(deleteTarget.name));
 		} catch (error) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete server');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteServer);
 		} finally {
 			deleteTarget = null;
 		}
@@ -201,7 +201,7 @@
 </script>
 
 <svelte:head>
-	<title>Servers · DiscoPanel</title>
+	<title>{messages.serversDiscoPanel}</title>
 </svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -212,10 +212,14 @@
 		stackRail
 	>
 		{#snippet header()}
-			<PageHeader title="Servers" description="Manage every server on this panel" class="pt-5 pb-4">
+			<PageHeader
+				title={messages.servers}
+				description={messages.manageEveryServerOnThisPanel}
+				class="pt-5 pb-4"
+			>
 				<Button href={resolve('/servers/new')} size="sm" class="glow-primary h-8">
 					<Plus class="size-4" />
-					<span class="hidden sm:inline">New server</span>
+					<span class="hidden sm:inline">{messages.newServer}</span>
 				</Button>
 			</PageHeader>
 		{/snippet}
@@ -234,7 +238,7 @@
 						/>
 						<Input
 							type="search"
-							placeholder="Search servers..."
+							placeholder={messages.searchServers}
 							class="h-8 w-full pl-8"
 							bind:value={searchQuery}
 						/>
@@ -270,12 +274,12 @@
 				<div class="rounded-xl border bg-card">
 					<EmptyState
 						icon={ServerIcon}
-						title="No servers yet"
-						description="Create your first Minecraft server and invite your friends."
+						title={messages.noServersYet}
+						description={messages.createYourFirstMinecraftServerAndInviteYour}
 					>
 						<Button href={resolve('/servers/new')} class="glow-primary">
 							<Plus class="size-4" />
-							Create server
+							{messages.createServer}
 						</Button>
 					</EmptyState>
 				</div>
@@ -283,8 +287,8 @@
 				<div class="rounded-xl border bg-card">
 					<EmptyState
 						icon={Search}
-						title="No matching servers"
-						description="Try a different search or filter."
+						title={messages.noMatchingServers}
+						description={messages.tryADifferentSearchOrFilter}
 					/>
 				</div>
 			{:else}
@@ -318,12 +322,12 @@
 										<span class="font-mono">{connectionLabel(server)}</span>
 										{#if server.status === ServerStatus.RUNNING && server.lastStarted}
 											<span>·</span>
-											<span>up {formatUptime(server.lastStarted, now)}</span>
+											<span>{messages.uptimeLowercase(formatUptime(server.lastStarted, now))}</span>
 										{/if}
 										{#if (lobbyWaiting[server.id] ?? 0) > 0}
 											<span>·</span>
 											<span class="text-primary"
-												>{lobbyWaiting[server.id]} waiting in the lobby</span
+												>{messages.waitingInTheLobby(lobbyWaiting[server.id])}</span
 											>
 										{/if}
 									</div>
@@ -333,7 +337,7 @@
 									{#if isUp(server.status)}
 										<span
 											class="flex w-14 items-center gap-1.5 text-muted-foreground"
-											title="Players online"
+											title={messages.playersOnline}
 										>
 											<Users class="size-3.5 shrink-0" />
 											{server.playersOnline || 0}/{server.maxPlayers}
@@ -342,14 +346,14 @@
 											class="flex w-12 items-center gap-1.5 {server.tps > 0
 												? TONE_TEXT[tpsTone(server.tps)]
 												: 'text-muted-foreground/40'}"
-											title="Ticks per second"
+											title={messages.ticksPerSecond}
 										>
 											<Zap class="size-3.5 shrink-0" />
 											{server.tps > 0 ? server.tps.toFixed(1) : '--'}
 										</span>
 										<span
 											class="hidden w-14 items-center gap-1.5 text-muted-foreground lg:flex"
-											title="Memory in use"
+											title={messages.memoryInUse}
 										>
 											<MemoryStick class="size-3.5 shrink-0" />
 											{Number(server.memoryUsage) > 0
@@ -380,7 +384,7 @@
 											size="icon"
 											class="size-8 text-status-ok hover:bg-status-ok/10 hover:text-status-ok"
 											disabled={busy}
-											title="Start"
+											title={messages.start}
 											onclick={() => handleAction('start', server)}
 										>
 											<Play class="size-4" />
@@ -391,7 +395,7 @@
 											size="icon"
 											class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 											disabled={busy}
-											title="Stop"
+											title={messages.stop}
 											onclick={() => handleAction('stop', server)}
 										>
 											<Square class="size-4" />
@@ -403,7 +407,7 @@
 											size="icon"
 											class="hidden size-8 sm:inline-flex"
 											disabled={busy}
-											title="Restart"
+											title={messages.restart}
 											onclick={() => handleAction('restart', server)}
 										>
 											<RotateCw class="size-4" />
@@ -418,7 +422,7 @@
 													size="icon"
 													class="size-8"
 													disabled={busy}
-													title="More"
+													title={messages.more}
 												>
 													<MoreHorizontal class="size-4" />
 												</Button>
@@ -430,7 +434,7 @@
 												disabled={busy}
 											>
 												<RefreshCcw class="mr-2 size-4" />
-												Recreate container
+												{messages.recreateContainer}
 											</DropdownMenuItem>
 											<DropdownMenuSeparator />
 											<DropdownMenuItem
@@ -439,7 +443,7 @@
 												disabled={busy}
 											>
 												<Trash2 class="mr-2 size-4" />
-												Delete server
+												{messages.deleteServer}
 											</DropdownMenuItem>
 										</DropdownMenuContent>
 									</DropdownMenu>
@@ -449,8 +453,7 @@
 					</div>
 				</div>
 				<p class="text-xs text-muted-foreground">
-					{visibleServers.length} of {servers.length}
-					{servers.length === 1 ? 'server' : 'servers'}
+					{messages.visibleServers(visibleServers.length, servers.length)}
 				</p>
 			{/if}
 		</div>
@@ -459,9 +462,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {deleteTarget?.name ?? 'server'}?"
+	title={messages.deleteWithName(deleteTarget?.name ?? messages.serverFallbackLabel)}
 	description={DELETE_WARNING}
-	confirmLabel="Delete server"
+	confirmLabel={messages.deleteServer}
 	destructive
 	onConfirm={confirmDelete}
 />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Check, Copy } from '@lucide/svelte';
 	import { copyToClipboard } from '$lib/utils/clipboard';
@@ -7,7 +8,7 @@
 
 	let {
 		text,
-		label = 'Copy',
+		label = messages.copy,
 		size = 'icon',
 		variant = 'ghost',
 		class: className = ''
@@ -26,7 +27,7 @@
 		e.stopPropagation();
 		const ok = await copyToClipboard(text);
 		if (!ok) {
-			notify.error('Failed to copy to clipboard');
+			notify.error(messages.failedToCopyToClipboard);
 			return;
 		}
 		copied = true;
@@ -49,6 +50,6 @@
 		<Copy class="size-3.5" />
 	{/if}
 	{#if size === 'sm'}
-		<span>{copied ? 'Copied' : label}</span>
+		<span>{copied ? messages.copied : label}</span>
 	{/if}
 </Button>

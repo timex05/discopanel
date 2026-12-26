@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -26,7 +27,7 @@
 		label = '',
 		labelClass = '',
 		hint = '',
-		pickerTitle = 'Select path',
+		pickerTitle = messages.selectPath,
 		pickerDescription,
 		mode = 'any',
 		roots,
@@ -77,11 +78,11 @@
 				class="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 				onclick={openPicker}
 				{disabled}
-				title="Browse"
+				title={messages.browse}
 				tabindex={-1}
 			>
 				<FolderSearch class="size-3.5" />
-				<span class="sr-only">Browse</span>
+				<span class="sr-only">{messages.browse}</span>
 			</Button>
 		{/if}
 	</div>

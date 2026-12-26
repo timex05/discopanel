@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -42,7 +43,7 @@
 			const response = await rpcClient.module.listModuleTemplates({});
 			templates = response.templates;
 		} catch {
-			if (!silent) notify.error('Failed to load module templates');
+			if (!silent) notify.error(messages.failedToLoadModuleTemplates);
 		} finally {
 			if (!silent) loading = false;
 		}
@@ -58,11 +59,13 @@
 		const template = deleteTarget;
 		try {
 			await rpcClient.module.deleteModuleTemplate({ id: template.id });
-			notify.success(`Template "${template.name}" deleted`);
+			notify.success(messages.templateDeleted(template.name));
 			await loadTemplates(true);
 		} catch (error) {
 			notify.error(
-				`Failed to delete template: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToDeleteTemplate(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		}
 	}
@@ -105,12 +108,12 @@
 		<div class="rounded-lg border bg-card">
 			<EmptyState
 				icon={Layers}
-				title="No templates found"
-				description="You don't have any module templates configured yet."
+				title={messages.noTemplatesFound}
+				description={messages.youDonTHaveAnyModuleTemplatesConfigured}
 			>
 				<Button size="sm" onclick={() => (createOpen = true)}>
 					<Plus class="size-4" />
-					Create template
+					{messages.createTemplate}
 				</Button>
 			</EmptyState>
 		</div>
@@ -118,10 +121,12 @@
 		<div class="rounded-lg border bg-card">
 			<EmptyState
 				icon={Search}
-				title="No matching templates"
-				description="No templates in this category anymore."
+				title={messages.noMatchingTemplates}
+				description={messages.noTemplatesInThisCategoryAnymore}
 			>
-				<Button variant="outline" size="sm" onclick={() => (category = null)}>Clear filter</Button>
+				<Button variant="outline" size="sm" onclick={() => (category = null)}
+					>{messages.clearFilter}</Button
+				>
 			</EmptyState>
 		</div>
 	{:else}
@@ -134,15 +139,15 @@
 						<div
 							class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground"
 						>
-							<DynamicIcon name={template.icon} class="size-5" fallback="Package" />
+							<DynamicIcon name={template.icon} class="size-5" fallback={messages.package} />
 						</div>
 						<div class="min-w-0 flex-1">
 							<h3 class="truncate text-sm font-medium">{template.name}</h3>
 							<div class="mt-1 flex flex-wrap items-center gap-1">
 								{#if template.type === ModuleTemplateType.BUILTIN}
-									<Badge variant="secondary">Built-in</Badge>
+									<Badge variant="secondary">{messages.builtIn}</Badge>
 								{:else}
-									<Badge variant="outline">Custom</Badge>
+									<Badge variant="outline">{messages.custom}</Badge>
 								{/if}
 								{#if template.category}
 									<Badge variant="secondary">{template.category}</Badge>
@@ -152,7 +157,7 @@
 					</div>
 
 					<p class="mt-3 line-clamp-2 flex-1 text-sm text-muted-foreground">
-						{template.description || 'No description provided'}
+						{template.description || messages.noDescriptionProvided}
 					</p>
 
 					<div class="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
@@ -169,7 +174,7 @@
 									variant="ghost"
 									class="size-7"
 									onclick={() => openEditDialog(template)}
-									title="Edit template"
+									title={messages.editTemplate}
 								>
 									<Settings class="size-3.5" />
 								</Button>
@@ -178,13 +183,13 @@
 									variant="ghost"
 									class="size-7 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 									onclick={() => requestDelete(template)}
-									title="Delete template"
+									title={messages.deleteTemplate}
 								>
 									<Trash2 class="size-3.5" />
 								</Button>
 							</div>
 						{:else}
-							<span class="shrink-0 text-xs text-muted-foreground">Read-only</span>
+							<span class="shrink-0 text-xs text-muted-foreground">{messages.readOnly}</span>
 						{/if}
 					</div>
 				</div>
@@ -192,10 +197,9 @@
 		</div>
 		<p class="tabular text-xs text-muted-foreground">
 			{#if category}
-				{filteredTemplates.length} of {templates.length} templates
+				{messages.ofTemplates({ length: filteredTemplates.length, length1: templates.length })}
 			{:else}
-				{templates.length}
-				{templates.length === 1 ? 'template' : 'templates'}
+				{messages.templateCount(templates.length)}
 			{/if}
 		</p>
 	{/if}
@@ -203,9 +207,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete template {deleteTarget?.name ?? ''}?"
-	description="This cannot be undone and will not affect existing instances."
-	confirmLabel="Delete template"
+	title={messages.deleteTemplateWithName(deleteTarget?.name ?? '')}
+	description={messages.thisCannotBeUndoneAndWillNotAffect}
+	confirmLabel={messages.deleteTemplate}
 	destructive
 	onConfirm={confirmDelete}
 />

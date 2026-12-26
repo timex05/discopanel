@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { Snippet } from 'svelte';
 	import { ChevronLeft } from '@lucide/svelte';
 
@@ -30,7 +31,7 @@
 				onclick={onBack}
 			>
 				<ChevronLeft class="size-3.5" />
-				Settings
+				{messages.settings}
 			</button>
 		</div>
 	{/if}

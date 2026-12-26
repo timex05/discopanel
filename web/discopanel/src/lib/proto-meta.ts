@@ -1,4 +1,5 @@
 // Reads enum display metadata from proto descriptors
+import { messages } from '$lib/i18n';
 import { getOption, hasOption } from '@bufbuild/protobuf';
 import type { DescEnum } from '@bufbuild/protobuf';
 import { value as valueOption } from '$lib/proto/discopanel/options/v1/options_pb';
@@ -27,6 +28,9 @@ function metaFor(desc: DescEnum): Map<number, ValueMeta> {
 			if (ext.label) meta.label = ext.label;
 			meta.desc = ext.desc;
 		}
+		const text = messages.enumText?.[`${desc.typeName}.${v.name}`];
+		meta.label = text?.label ?? meta.label;
+		meta.desc = text?.desc ?? meta.desc;
 		table.set(v.number, meta);
 	}
 	cache.set(desc, table);

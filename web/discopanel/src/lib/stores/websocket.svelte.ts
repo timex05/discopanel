@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import { create, toBinary, fromBinary } from '@bufbuild/protobuf';
@@ -136,7 +137,7 @@ class WebSocketClient {
 
 			this.socket.onerror = (error) => {
 				console.error('[WS] Error:', error);
-				this.state.error = 'WebSocket connection error';
+				this.state.error = messages.webSocketConnectionError;
 			};
 
 			this.socket.onmessage = (event) => {
@@ -145,7 +146,7 @@ class WebSocketClient {
 		} catch (error) {
 			console.error('[WS] Failed to connect:', error);
 			this.state.connectionState = 'disconnected';
-			this.state.error = 'Failed to establish connection';
+			this.state.error = messages.failedToEstablishConnection;
 			this.scheduleReconnect();
 		}
 	}
@@ -347,7 +348,7 @@ class WebSocketClient {
 	// Pause reconnects and validate the current session
 	private handleAuthRejected(): void {
 		this.state.connectionState = 'unauthorized';
-		this.state.error = 'Signed out, sign in again to resume live updates';
+		this.state.error = messages.signedOutSignInAgainToResumeLive;
 		if (this.authRejected) return;
 		this.authRejected = true;
 		const now = Date.now();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
@@ -132,7 +133,7 @@
 				port: server.port
 			};
 		} catch {
-			notify.error('Failed to load routing information');
+			notify.error(messages.failedToLoadRoutingInformation);
 		} finally {
 			loading = false;
 		}
@@ -207,7 +208,11 @@
 					route.hostname.toLowerCase() === name &&
 					!(route.ownerKind === NetworkOwnerKind.SERVER && route.ownerId === server.id)
 			);
-			if (conflict) return `${name} is already routed for minecraft on port ${conflict.listenPort}`;
+			if (conflict)
+				return messages.isAlreadyRoutedForMinecraftOnPort({
+					name,
+					listenPort: conflict.listenPort
+				});
 		}
 		return '';
 	});
@@ -222,7 +227,7 @@
 				route.hostname === '' &&
 				!(route.ownerKind === NetworkOwnerKind.SERVER && route.ownerId === server.id)
 		);
-		if (holder) return `port ${holder.listenPort} already has a catch all`;
+		if (holder) return messages.portAlreadyHasACatchAll(holder.listenPort);
 		return '';
 	});
 
@@ -261,10 +266,10 @@
 				proxyCatchAll: useProxy ? catchAll : false,
 				port: useProxy ? undefined : port
 			});
-			notify.success(useProxy ? 'Routing saved' : 'Direct connection saved');
+			notify.success(useProxy ? messages.routingSaved : messages.directConnectionSaved);
 			await loadAll();
 		} catch (error: unknown) {
-			notify.error(rpcErrorMessage(error, 'Failed to save routing configuration'));
+			notify.error(rpcErrorMessage(error, messages.failedToSaveRoutingConfiguration));
 		} finally {
 			saving = false;
 		}
@@ -290,7 +295,8 @@
 	// Resolve owner display label for a route
 	function routeOwner(route: ProxyRoute): { label: string; serverId: string; self: boolean } {
 		if (route.ownerKind === NetworkOwnerKind.SERVER) {
-			if (route.ownerId === server.id) return { label: 'This server', serverId: '', self: true };
+			if (route.ownerId === server.id)
+				return { label: messages.thisServerLabel, serverId: '', self: true };
 			return {
 				label: serverNames.get(route.ownerId) ?? route.ownerId.slice(0, 8),
 				serverId: route.ownerId,
@@ -300,7 +306,7 @@
 		if (route.ownerKind === NetworkOwnerKind.MODULE) {
 			const module = modulesById.get(route.ownerId);
 			if (!module) return { label: route.ownerId.slice(0, 8), serverId: '', self: false };
-			const parent = module.serverId === server.id ? 'this server' : module.serverName;
+			const parent = module.serverId === server.id ? messages.thisServer : module.serverName;
 			return {
 				label: parent ? `${module.name} · ${parent}` : module.name,
 				serverId: '',
@@ -357,12 +363,12 @@
 	<div class="rounded-xl border bg-card">
 		<EmptyState
 			icon={Network}
-			title="Proxy routing is disabled"
-			description="Turn on the proxy to route this server by hostname."
+			title={messages.proxyRoutingIsDisabled}
+			description={messages.turnOnTheProxyToRouteThisServer}
 		>
 			{#if showSettingsLink}
 				<Button href="{resolve('/settings')}?tab=network" variant="outline">
-					Open network settings
+					{messages.openNetworkSettings}
 					<ArrowUpRight class="size-3.5" />
 				</Button>
 			{/if}
@@ -372,8 +378,8 @@
 	<div class="space-y-4">
 		<section class="overflow-hidden rounded-xl border bg-card">
 			<header class="border-b bg-muted/30 px-4 py-3">
-				<h3 class="text-sm font-semibold">Connectivity</h3>
-				<p class="mt-0.5 text-xs text-muted-foreground">How players reach this server</p>
+				<h3 class="text-sm font-semibold">{messages.connectivity}</h3>
+				<p class="mt-0.5 text-xs text-muted-foreground">{messages.howPlayersReachThisServer}</p>
 			</header>
 
 			<ConnectivityCard
@@ -400,8 +406,8 @@
 					<Alert>
 						<AlertCircle class="size-4" />
 						<AlertDescription>
-							Point a DNS record for <code class="font-mono">{dnsHostnames.join(', ')}</code> at this
-							machine
+							{messages.pointADNSRecordFor} <code class="font-mono">{dnsHostnames.join(', ')}</code>
+							{messages.atThisMachine}
 						</AlertDescription>
 					</Alert>
 				</div>
@@ -412,7 +418,7 @@
 					{#if willRecreate}
 						<p class="flex items-center gap-1.5 text-xs text-muted-foreground">
 							<RefreshCw class="size-3.5 shrink-0" />
-							Saving recreates the server container to apply the new network setup
+							{messages.savingRecreatesTheServerContainerToApplyThe}
 						</p>
 					{:else}
 						<span></span>
@@ -420,7 +426,7 @@
 					<div class="flex items-center gap-2">
 						<Button variant="outline" size="sm" onclick={discardChanges} disabled={saving}>
 							<RotateCcw class="size-4" />
-							Discard
+							{messages.discard}
 						</Button>
 						<Button size="sm" onclick={saveRouting} disabled={!canSave}>
 							{#if saving}
@@ -428,7 +434,7 @@
 							{:else}
 								<Save class="size-4" />
 							{/if}
-							Save changes
+							{messages.saveChanges}
 						</Button>
 					</div>
 				</div>
@@ -438,24 +444,26 @@
 		<section class="overflow-hidden rounded-xl border bg-card">
 			<header class="flex items-baseline justify-between gap-2 border-b bg-muted/30 px-4 py-3">
 				<div>
-					<h3 class="text-sm font-semibold">Exposed ports</h3>
+					<h3 class="text-sm font-semibold">{messages.exposedPorts}</h3>
 					<p class="mt-0.5 text-xs text-muted-foreground">
-						Ports this server publishes on the host
+						{messages.portsThisServerPublishesOnTheHost}
 					</p>
 				</div>
 				<a
 					href="{resolve(`/servers/${server.id}`)}?tab=settings#network"
 					class="shrink-0 text-xs text-primary hover:underline"
 				>
-					Manage ports
+					{messages.managePorts}
 				</a>
 			</header>
 			<div class="divide-y">
 				<div class="flex items-center justify-between px-4 py-2.5">
 					<div class="min-w-0">
-						<p class="text-sm font-medium">Game port</p>
+						<p class="text-sm font-medium">{messages.gamePort}</p>
 						<p class="text-xs text-muted-foreground">
-							{original.useProxy ? 'Reached through the proxy listener' : 'Primary Minecraft port'}
+							{original.useProxy
+								? messages.reachedThroughTheProxyListener
+								: messages.primaryMinecraftPort}
 						</p>
 					</div>
 					<span class="tabular font-mono text-sm">{server.port}</span>
@@ -473,11 +481,14 @@
 								class="flex h-full items-center justify-between gap-3 rounded-md bg-muted/20 px-3"
 							>
 								<div class="min-w-0">
-									<p class="truncate text-sm font-medium">{extra.name || 'Additional port'}</p>
+									<p class="truncate text-sm font-medium">
+										{extra.name || messages.additionalPort}
+									</p>
 									<p class="truncate text-xs text-muted-foreground">
-										container {extra.containerPort} · {portProtoLabel(extra)}{extra.proxyEnabled
-											? ' · proxied'
-											: ''}
+										{messages.container({
+											containerPort: extra.containerPort,
+											value2: portProtoLabel(extra)
+										})}{extra.proxyEnabled ? ' · proxied' : ''}
 									</p>
 								</div>
 								<span class="tabular font-mono text-sm">{extra.hostPort}</span>
@@ -485,7 +496,7 @@
 						{/snippet}
 						{#snippet empty()}
 							<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
-								No additional ports
+								{messages.noAdditionalPorts}
 							</div>
 						{/snippet}
 					</CardStack>
@@ -496,8 +507,10 @@
 		{#if routeGroups.length > 0}
 			<section class="overflow-hidden rounded-xl border bg-card">
 				<header class="border-b bg-muted/30 px-4 py-3">
-					<h3 class="text-sm font-semibold">Active routes</h3>
-					<p class="mt-0.5 text-xs text-muted-foreground">Everything the proxy currently serves</p>
+					<h3 class="text-sm font-semibold">{messages.activeRoutes}</h3>
+					<p class="mt-0.5 text-xs text-muted-foreground">
+						{messages.everythingTheProxyCurrentlyServes}
+					</p>
 				</header>
 				<div class="p-3">
 					<CardStack
@@ -526,7 +539,7 @@
 										</span>
 									</div>
 									{#if owner.self && group.first.ownerKind === NetworkOwnerKind.SERVER}
-										<p class="text-xs font-medium text-primary">This server</p>
+										<p class="text-xs font-medium text-primary">{messages.thisServerLabel}</p>
 									{:else if owner.serverId}
 										<a
 											href={resolve(`/servers/${owner.serverId}`)}

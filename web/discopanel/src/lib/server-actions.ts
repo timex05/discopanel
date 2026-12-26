@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { rpcClient } from '$lib/api/rpc-client';
 import { serversStore } from '$lib/stores/servers';
 import { notify } from '$lib/stores/activity.svelte';
@@ -6,10 +7,10 @@ import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 export type ServerOp = 'start' | 'stop' | 'restart' | 'recreate';
 
 const ACTION_VERBS: Record<ServerOp, string> = {
-	start: 'Starting',
-	stop: 'Stopping',
-	restart: 'Restarting',
-	recreate: 'Recreating'
+	start: messages.startingLabel,
+	stop: messages.stoppingLabel,
+	restart: messages.restartingLabel,
+	recreate: messages.recreating
 };
 
 export async function runServerAction(

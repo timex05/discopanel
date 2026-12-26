@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import {
 		CommandDialog,
 		CommandEmpty,
@@ -50,12 +51,16 @@
 
 <svelte:window {onkeydown} />
 
-<CommandDialog bind:open title="Command palette" description="Jump to a server or run an action">
-	<CommandInput placeholder="Search servers, pages, actions..." />
+<CommandDialog
+	bind:open
+	title={messages.commandPaletteLabel}
+	description={messages.jumpToAServerOrRunAnAction}
+>
+	<CommandInput placeholder={messages.searchServersPagesActions} />
 	<CommandList>
-		<CommandEmpty>No results found.</CommandEmpty>
+		<CommandEmpty>{messages.noResultsFound}</CommandEmpty>
 		{#if servers.length > 0}
-			<CommandGroup heading="Servers">
+			<CommandGroup heading={messages.servers}>
 				{#each servers as server (server.id)}
 					<CommandItem
 						value={`open ${server.name} ${server.id}`}
@@ -70,7 +75,7 @@
 					</CommandItem>
 				{/each}
 			</CommandGroup>
-			<CommandGroup heading="Power">
+			<CommandGroup heading={messages.power}>
 				{#each servers as server (server.id)}
 					{#if canStart(server.status)}
 						<CommandItem
@@ -79,7 +84,7 @@
 							onSelect={() => run(() => runServerAction('start', server))}
 						>
 							<Play class="size-4 text-status-ok" />
-							<span>Start <span class="font-medium">{server.name}</span></span>
+							<span>{messages.start} <span class="font-medium">{server.name}</span></span>
 						</CommandItem>
 					{:else if canStop(server.status)}
 						<CommandItem
@@ -88,59 +93,59 @@
 							onSelect={() => run(() => runServerAction('stop', server))}
 						>
 							<Square class="size-4 text-status-danger" />
-							<span>Stop <span class="font-medium">{server.name}</span></span>
+							<span>{messages.stop} <span class="font-medium">{server.name}</span></span>
 						</CommandItem>
 					{/if}
 				{/each}
 			</CommandGroup>
 			<CommandSeparator />
 		{/if}
-		<CommandGroup heading="Go to">
+		<CommandGroup heading={messages.goTo}>
 			<CommandItem value="go home dashboard" onSelect={() => run(() => goto(resolve('/')))}>
 				<House class="size-4" />
-				<span>Home</span>
+				<span>{messages.home}</span>
 			</CommandItem>
 			<CommandItem value="go servers list" onSelect={() => run(() => goto(resolve('/servers')))}>
 				<ServerIcon class="size-4" />
-				<span>Servers</span>
+				<span>{messages.servers}</span>
 			</CommandItem>
 			<CommandItem
 				value="go new server create"
 				onSelect={() => run(() => goto(resolve('/servers/new')))}
 			>
 				<Plus class="size-4" />
-				<span>New server</span>
+				<span>{messages.newServer}</span>
 			</CommandItem>
 			<CommandItem value="go modpacks" onSelect={() => run(() => goto(resolve('/modpacks')))}>
 				<Package class="size-4" />
-				<span>Modpacks</span>
+				<span>{messages.modpacks}</span>
 			</CommandItem>
 			{#if showAdmin}
 				<CommandItem value="go modules" onSelect={() => run(() => goto(resolve('/modules')))}>
 					<Puzzle class="size-4" />
-					<span>Modules</span>
+					<span>{messages.modules}</span>
 				</CommandItem>
 				<CommandItem value="go settings" onSelect={() => run(() => goto(resolve('/settings')))}>
 					<Settings class="size-4" />
-					<span>Settings</span>
+					<span>{messages.settings}</span>
 				</CommandItem>
 			{/if}
 			<CommandItem value="go profile account" onSelect={() => run(() => goto(resolve('/profile')))}>
 				<UserIcon class="size-4" />
-				<span>Profile</span>
+				<span>{messages.profile}</span>
 			</CommandItem>
 			<CommandItem
 				value="go api docs reference"
 				onSelect={() => run(() => goto(resolve('/docs/api')))}
 			>
 				<FileText class="size-4" />
-				<span>API reference</span>
+				<span>{messages.apiReference}</span>
 			</CommandItem>
 		</CommandGroup>
-		<CommandGroup heading="Preferences">
+		<CommandGroup heading={messages.preferences}>
 			<CommandItem value="toggle theme dark light" onSelect={() => run(() => toggleMode())}>
 				<SunMoon class="size-4" />
-				<span>Toggle theme</span>
+				<span>{messages.toggleTheme}</span>
 			</CommandItem>
 		</CommandGroup>
 	</CommandList>

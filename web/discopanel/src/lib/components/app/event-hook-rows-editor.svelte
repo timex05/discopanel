@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
@@ -27,7 +28,7 @@
 	{#each hooks as hook, i (hook)}
 		<div class="space-y-3 rounded-lg border bg-card p-4">
 			<div class="flex items-center justify-between">
-				<span class="stat-label">Hook {i + 1}</span>
+				<span class="stat-label">{messages.hookLabel} {i + 1}</span>
 				<Button
 					variant="ghost"
 					size="icon"
@@ -35,13 +36,13 @@
 					onclick={() => removeHook(hook)}
 				>
 					<Trash2 class="size-4" />
-					<span class="sr-only">Remove hook</span>
+					<span class="sr-only">{messages.removeHook}</span>
 				</Button>
 			</div>
 
 			<div class="grid gap-3 sm:grid-cols-3">
 				<div class="space-y-1.5">
-					<Label>Event</Label>
+					<Label>{messages.event}</Label>
 					<Select
 						type="single"
 						value={String(hook.event)}
@@ -60,7 +61,7 @@
 					</Select>
 				</div>
 				<div class="space-y-1.5">
-					<Label>Action</Label>
+					<Label>{messages.action}</Label>
 					<Select
 						type="single"
 						value={String(hook.action)}
@@ -88,14 +89,14 @@
 					</Select>
 				</div>
 				<div class="space-y-1.5">
-					<Label for="{uid}-{i}-delay">Delay (seconds)</Label>
+					<Label for="{uid}-{i}-delay">{messages.delaySeconds}</Label>
 					<Input id="{uid}-{i}-delay" type="number" bind:value={hook.delaySeconds} min={0} />
 				</div>
 			</div>
 
 			{#if hook.action === ModuleEventAction.EXEC || hook.action === ModuleEventAction.RCON}
 				<div class="space-y-1.5">
-					<Label for="{uid}-{i}-command">Command</Label>
+					<Label for="{uid}-{i}-command">{messages.command}</Label>
 					<Input
 						id="{uid}-{i}-command"
 						bind:value={hook.command}
@@ -106,7 +107,7 @@
 			{/if}
 
 			<div class="space-y-1.5">
-				<Label for="{uid}-{i}-condition">Condition (optional)</Label>
+				<Label for="{uid}-{i}-condition">{messages.conditionOptional}</Label>
 				<Input
 					id="{uid}-{i}-condition"
 					bind:value={hook.condition}

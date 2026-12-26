@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { goto } from '$app/navigation';
 import { SvelteSet } from 'svelte/reactivity';
 import { resolve } from '$app/paths';
@@ -38,17 +39,17 @@ export function watchModpackUpdates(): () => void {
 			const key = `${server.id}:${server.modpackUpdateVersionId}`;
 			if (announced.has(key)) continue;
 			announced.add(key);
-			notify.info(`${server.name} has a modpack update`, {
+			notify.info(messages.hasAModpackUpdate(server.name), {
 				description: server.modpackUpdateVersionName,
 				duration: 12000,
 				actions: [
 					{
-						label: 'Open',
+						label: messages.open,
 						// eslint-disable-next-line svelte/no-navigation-without-resolve -- base is resolved, only query varies
 						run: () => goto(modpackSettingsHref(server.id))
 					},
 					{
-						label: 'Ignore',
+						label: messages.ignore,
 						run: async (event) => {
 							await dismissModpackUpdate(server);
 							activity.remove(event.id);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Input } from '$lib/components/ui/input';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
@@ -29,7 +30,7 @@
 
 	let hint = $derived(
 		prop.defaultValue !== undefined && prop.defaultValue !== ''
-			? `Default: ${prop.defaultValue}`
+			? messages.defaultValueLabel(prop.defaultValue)
 			: ''
 	);
 </script>
@@ -57,7 +58,7 @@
 				disabled={inputDisabled}
 			/>
 			<span class="text-sm {!isEnabled ? 'text-muted-foreground' : ''}">
-				{form.boolValue(prop) ? 'Enabled' : 'Disabled'}
+				{form.boolValue(prop) ? messages.enabled : messages.disabledLabel}
 			</span>
 		</div>
 	{:else if prop.type === 'select' && prop.options?.length}
@@ -69,7 +70,7 @@
 		>
 			<SelectTrigger id="{prop.key}-input" class="h-9 w-full {!isEnabled ? 'opacity-60' : ''}">
 				<span class="truncate">
-					{form.displayValue(prop) || 'Select...'}
+					{form.displayValue(prop) || messages.select}
 				</span>
 			</SelectTrigger>
 			<SelectContent>
@@ -96,7 +97,7 @@
 				{canToggle ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed opacity-40'}"
 			onclick={() => canToggle && form.toggle(prop.key, !isEnabled, prop)}
 			disabled={!canToggle}
-			title={isEnabled ? 'Click to unset (use default)' : 'Click to set a custom value'}
+			title={isEnabled ? messages.clickToUnsetUseDefault : messages.clickToSetACustomValue}
 		>
 			{#if isEnabled}
 				<CircleDot class="size-4 text-status-ok" />
@@ -110,7 +111,7 @@
 				size="icon"
 				class="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
 				onclick={() => onCopyLink?.(prop.key)}
-				title="Copy link to this setting"
+				title={messages.copyLinkToThisSetting}
 			>
 				<Link class="size-3" />
 			</Button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Input } from '$lib/components/ui/input';
@@ -45,7 +46,7 @@
 			mods = response.mods;
 		} catch {
 			if (canHaveMods()) {
-				notify.error('Failed to load mods');
+				notify.error(messages.failedToLoadMods);
 			}
 		} finally {
 			loading = false;
@@ -57,7 +58,7 @@
 			(f) => f.name.endsWith('.jar') || f.name.endsWith('.zip')
 		);
 		if (files.length === 0) {
-			notify.error('Only .jar and .zip files are supported');
+			notify.error(messages.onlyJarAndZipFilesAreSupported);
 			return;
 		}
 
@@ -83,17 +84,17 @@
 				});
 				superseded.push(...imported.superseded);
 			}
-			notify.success(`Uploaded ${files.length} ${files.length === 1 ? 'file' : 'files'}`, {
+			notify.success(messages.uploadedFiles(files.length), {
 				description: superseded.length
-					? `Disabled ${superseded.join(', ')} for the same mod`
+					? messages.disabledForTheSameMod(superseded.join(', '))
 					: undefined
 			});
 			await loadMods();
 		} catch (error: unknown) {
 			if (error instanceof Error && error.message === 'Upload cancelled') {
-				notify.info('Upload cancelled');
+				notify.info(messages.uploadCancelled);
 			} else {
-				notify.error('Failed to upload mod');
+				notify.error(messages.failedToUploadMod);
 			}
 		} finally {
 			uploading = false;
@@ -135,10 +136,10 @@
 				modId: mod.id,
 				enabled: !mod.enabled
 			});
-			notify.success(`Mod ${!mod.enabled ? 'enabled' : 'disabled'}`);
+			notify.success(messages.modState(!mod.enabled));
 			await loadMods();
 		} catch {
-			notify.error('Failed to toggle mod');
+			notify.error(messages.failedToToggleMod);
 		}
 	}
 
@@ -154,10 +155,10 @@
 				serverId: server.id,
 				modId: deleteTarget.id
 			});
-			notify.success('Mod deleted');
+			notify.success(messages.modDeleted);
 			await loadMods();
 		} catch {
-			notify.error('Failed to delete mod');
+			notify.error(messages.failedToDeleteMod);
 		}
 	}
 
@@ -175,7 +176,7 @@
 			a.click();
 			URL.revokeObjectURL(url);
 		} catch {
-			notify.error('Failed to download mod');
+			notify.error(messages.failedToDownloadMod);
 		}
 	}
 
@@ -187,7 +188,7 @@
 		return modsDirectory !== '';
 	}
 
-	let dirLabel = $derived(modsDirectory === 'plugins' ? 'Plugins' : 'Mods');
+	let dirLabel = $derived(modsDirectory === 'plugins' ? messages.plugins : messages.mods);
 	let enabledCount = $derived(mods.filter((m) => m.enabled).length);
 
 	let visibleMods = $derived.by(() => {
@@ -204,7 +205,7 @@
 
 <div
 	role="region"
-	aria-label="{dirLabel} upload area"
+	aria-label={messages.uploadAreaWithDirLabel(dirLabel)}
 	ondragover={(e) => {
 		e.preventDefault();
 		if (canHaveMods() && !uploading) dragActive = true;
@@ -221,7 +222,7 @@
 		>
 			<div class="flex items-center gap-2 text-sm font-medium text-primary">
 				<Upload class="size-4" />
-				Drop .jar or .zip files to upload
+				{messages.dropJarOrZipFilesToUpload}
 			</div>
 		</div>
 	{/if}
@@ -234,15 +235,15 @@
 				<h3 class="text-sm font-semibold">{dirLabel}</h3>
 				<p class="mt-0.5 text-xs text-muted-foreground">
 					{canHaveMods()
-						? `Files in ${getModsDirectory()}/. Disabled entries are renamed, not removed.`
-						: 'This server type does not support mods'}
+						? messages.filesInDisabledEntriesAreRenamedNotRemoved(getModsDirectory())
+						: messages.thisServerTypeDoesNotSupportMods}
 				</p>
 			</div>
 			{#if canHaveMods()}
 				<div class="flex shrink-0 items-center gap-2">
 					{#if mods.length > 0}
 						<span class="tabular text-xs text-muted-foreground">
-							{enabledCount}/{mods.length} enabled
+							{messages.enabledCount({ enabledCount, length: mods.length })}
 						</span>
 					{/if}
 					<Button onclick={() => fileInput?.click()} disabled={uploading} size="sm">
@@ -251,7 +252,7 @@
 						{:else}
 							<Upload class="size-4" />
 						{/if}
-						Upload
+						{messages.upload}
 					</Button>
 					<input
 						bind:this={fileInput}
@@ -269,7 +270,7 @@
 			<div class="shrink-0 border-b px-4 py-3">
 				<div class="mb-2 flex items-center justify-between">
 					<span class="truncate text-sm text-muted-foreground">
-						Uploading {currentUploadFilename}
+						{messages.uploading(currentUploadFilename)}
 					</span>
 					<div class="flex shrink-0 items-center gap-2">
 						<span class="tabular text-sm text-muted-foreground">
@@ -280,7 +281,7 @@
 							variant="ghost"
 							class="size-6"
 							onclick={cancelCurrentUpload}
-							title="Cancel upload"
+							title={messages.cancelUpload}
 						>
 							<X class="size-4" />
 						</Button>
@@ -297,8 +298,8 @@
 			<div class="flex min-h-0 flex-1 flex-col justify-center">
 				<EmptyState
 					icon={Package}
-					title="No mod support"
-					description="Switch to a loader that supports mods or plugins to install them."
+					title={messages.noModSupport}
+					description={messages.switchToSupportedLoader}
 				/>
 			</div>
 		{:else if loading}
@@ -309,12 +310,12 @@
 			<div class="flex min-h-0 flex-1 flex-col justify-center">
 				<EmptyState
 					icon={Package}
-					title="No {dirLabel.toLowerCase()} installed"
-					description="Upload .jar or .zip files, or drag and drop them anywhere here."
+					title={messages.noInstalledWithValue(dirLabel.toLowerCase())}
+					description={messages.uploadJarOrZipFilesOrDragAnd}
 				>
 					<Button onclick={() => fileInput?.click()} disabled={uploading} size="sm">
 						<Upload class="size-4" />
-						Upload
+						{messages.upload}
 					</Button>
 				</EmptyState>
 			</div>
@@ -326,7 +327,7 @@
 							class="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
 						/>
 						<Input
-							placeholder="Filter {dirLabel.toLowerCase()}..."
+							placeholder={messages.filterWithValue(dirLabel.toLowerCase())}
 							class="h-8 pl-8"
 							bind:value={filterText}
 						/>
@@ -336,7 +337,7 @@
 
 			{#if visibleMods.length === 0}
 				<p class="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
-					No {dirLabel.toLowerCase()} match "{filterText}"
+					{messages.noMatch({ value1: dirLabel.toLowerCase(), filterText })}
 				</p>
 			{:else}
 				<div class="min-h-0 flex-1 overflow-y-auto">
@@ -350,7 +351,7 @@
 								<Switch
 									checked={mod.enabled}
 									onCheckedChange={() => toggleMod(mod)}
-									title={mod.enabled ? 'Disable' : 'Enable'}
+									title={mod.enabled ? messages.disable : messages.enable}
 									class="shrink-0"
 								/>
 
@@ -361,7 +362,7 @@
 											<Badge variant="secondary" class="text-xs">{mod.version}</Badge>
 										{/if}
 										{#if !mod.enabled}
-											<Badge variant="outline" class="text-xs">Disabled</Badge>
+											<Badge variant="outline" class="text-xs">{messages.disabledLabel}</Badge>
 										{/if}
 									</div>
 									<div
@@ -388,7 +389,7 @@
 										variant="ghost"
 										class="size-8"
 										onclick={() => downloadMod(mod)}
-										title="Download"
+										title={messages.download}
 									>
 										<Download class="size-4" />
 									</Button>
@@ -397,7 +398,7 @@
 										variant="ghost"
 										class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 										onclick={() => requestDelete(mod)}
-										title="Delete"
+										title={messages.delete}
 									>
 										<Trash2 class="size-4" />
 									</Button>
@@ -413,9 +414,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {deleteTarget?.displayName ?? 'mod'}?"
-	description="The file is removed from the server. This cannot be undone."
-	confirmLabel="Delete"
+	title={messages.deleteWithDisplayName(deleteTarget?.displayName ?? messages.modFallbackLabel)}
+	description={messages.theFileIsRemovedFromTheServerThis}
+	confirmLabel={messages.delete}
 	destructive
 	onConfirm={confirmDelete}
 />

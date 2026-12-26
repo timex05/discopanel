@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Switch } from '$lib/components/ui/switch';
@@ -77,7 +78,7 @@
 	async function handleToggleSystem(module: Module, enabled: boolean) {
 		// Open config dialog when required settings are missing
 		if (enabled && setupIssues(module).length > 0) {
-			notify.info(`${module.name} needs its configuration filled in first`);
+			notify.info(messages.needsItsConfigurationFilledInFirst(module.name));
 			openEditDialog(module, 'configuration');
 			return;
 		}
@@ -88,13 +89,13 @@
 			await rpcClient.module.updateModule({ id: module.id, autoStart: enabled });
 			if (enabled) {
 				if (!running) await rpcClient.module.startModule({ id: module.id });
-				notify.success(`Enabling ${module.name}...`);
+				notify.success(messages.enabling(module.name));
 			} else {
 				if (running) await rpcClient.module.stopModule({ id: module.id });
-				notify.success(`${module.name} disabled`);
+				notify.success(messages.disabled(module.name));
 			}
 		} catch (error) {
-			notify.error(rpcErrorMessage(error, `Failed to ${enabled ? 'enable' : 'disable'} module`));
+			notify.error(rpcErrorMessage(error, messages.moduleToggleFailure(enabled)));
 		} finally {
 			await loadModules(true);
 			actionLoading = null;
@@ -140,7 +141,7 @@
 				modules.forEach((m) => loadAliases(m));
 			}
 		} catch {
-			if (!silent) notify.error('Failed to load modules');
+			if (!silent) notify.error(messages.failedToLoadModules);
 		} finally {
 			if (!silent) loading = false;
 		}
@@ -172,11 +173,11 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.startModule({ id: module.id });
-			notify.success(`Starting ${module.name}...`);
+			notify.success(messages.starting(module.name));
 			await loadModules(true);
 		} catch (error) {
 			notify.error(
-				`Failed to start module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToStartModule(error instanceof Error ? error.message : messages.unknownError)
 			);
 		} finally {
 			actionLoading = null;
@@ -187,11 +188,11 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.stopModule({ id: module.id });
-			notify.success(`Stopping ${module.name}...`);
+			notify.success(messages.stoppingNamed(module.name));
 			await loadModules(true);
 		} catch (error) {
 			notify.error(
-				`Failed to stop module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToStopModule(error instanceof Error ? error.message : messages.unknownError)
 			);
 		} finally {
 			actionLoading = null;
@@ -202,11 +203,13 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.restartModule({ id: module.id });
-			notify.success(`Restarting ${module.name}...`);
+			notify.success(messages.restarting(module.name));
 			await loadModules(true);
 		} catch (error) {
 			notify.error(
-				`Failed to restart module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToRestartModule(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		} finally {
 			actionLoading = null;
@@ -224,10 +227,10 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.deleteModule({ id: module.id });
-			notify.success(`Module "${module.name}" deleted`);
+			notify.success(messages.moduleDeleted(module.name));
 			await loadModules(true);
 		} catch (error) {
-			notify.error(rpcErrorMessage(error, 'Failed to delete module'));
+			notify.error(rpcErrorMessage(error, messages.failedToDeleteModule));
 		} finally {
 			actionLoading = null;
 		}
@@ -258,8 +261,8 @@
 		<div class="rounded-lg border bg-card">
 			<EmptyState
 				icon={Package}
-				title="No active modules"
-				description="You don't have any modules running on any of your servers right now."
+				title={messages.noActiveModules}
+				description={messages.youDonTHaveAnyModulesRunningOn}
 			/>
 		</div>
 	{:else}
@@ -271,9 +274,9 @@
 				{@const disabled = isSystem && !module.autoStart && !meta.transitional}
 				{@const needsSetup = disabled && setupIssues(module).length > 0}
 				{@const badge = needsSetup
-					? { label: 'Needs setup', tone: 'warn' as const }
+					? { label: messages.needsSetup, tone: 'warn' as const }
 					: disabled
-						? { label: 'Disabled', tone: 'sleep' as const }
+						? { label: messages.disabledLabel, tone: 'sleep' as const }
 						: { label: meta.label, tone: meta.tone }}
 				<div
 					class={cn(
@@ -288,10 +291,10 @@
 								{#if isSystem}
 									<span
 										class="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-										title="Managed by DiscoPanel, runs for the whole panel"
+										title={messages.managedByDiscoPanelRunsForTheWholePanel}
 									>
 										<ShieldCheck class="size-3" />
-										System
+										{messages.system}
 									</span>
 								{/if}
 								<span
@@ -314,7 +317,7 @@
 								<span class="flex min-w-0 items-center gap-1">
 									{#if isSystem}
 										<ShieldCheck class="size-3 shrink-0" />
-										<span class="truncate">All servers</span>
+										<span class="truncate">{messages.allServers}</span>
 									{:else}
 										<Server class="size-3 shrink-0" />
 										<span class="truncate">{module.serverName || module.serverId}</span>
@@ -333,20 +336,20 @@
 										class="size-8"
 										onclick={() => handleRestartModule(module)}
 										disabled={busy}
-										title="Restart module"
+										title={messages.restartModule}
 									>
 										<RotateCw class="size-4" />
 									</Button>
 								{/if}
 								<label class="flex cursor-pointer items-center gap-2 pl-1">
-									<span class="text-xs text-muted-foreground">Enabled</span>
+									<span class="text-xs text-muted-foreground">{messages.enabled}</span>
 									{#if busy}
 										<Loader2 class="size-4 animate-spin text-muted-foreground" />
 									{:else}
 										<Switch
 											checked={module.autoStart}
 											onCheckedChange={(v) => handleToggleSystem(module, v)}
-											aria-label="Enable module"
+											aria-label={messages.enableModule}
 										/>
 									{/if}
 								</label>
@@ -357,7 +360,7 @@
 									class="size-8 text-status-ok hover:bg-status-ok/10 hover:text-status-ok"
 									onclick={() => handleStartModule(module)}
 									disabled={busy}
-									title="Start module"
+									title={messages.startModule}
 								>
 									{#if busy}
 										<Loader2 class="size-4 animate-spin" />
@@ -372,7 +375,7 @@
 									class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 									onclick={() => handleStopModule(module)}
 									disabled={busy}
-									title="Stop module"
+									title={messages.stopModule}
 								>
 									{#if busy}
 										<Loader2 class="size-4 animate-spin" />
@@ -386,7 +389,7 @@
 									class="size-8"
 									onclick={() => handleRestartModule(module)}
 									disabled={busy}
-									title="Restart module"
+									title={messages.restartModule}
 								>
 									<RotateCw class="size-4" />
 								</Button>
@@ -402,9 +405,9 @@
 						{#if module.status === ModuleStatus.RUNNING && module.memoryUsage > 0}
 							<span class="flex items-center gap-1">
 								<Cpu class="size-3" />
-								<span class="tabular">{module.memoryUsage.toFixed(0)} MB</span>
+								<span class="tabular">{messages.mb(module.memoryUsage.toFixed(0))}</span>
 							</span>
-							<span class="tabular">CPU: {module.cpuPercent.toFixed(1)}%</span>
+							<span class="tabular">{messages.cpu(module.cpuPercent.toFixed(1))}</span>
 						{/if}
 					</div>
 
@@ -420,7 +423,7 @@
 										</span>
 									</div>
 								{:else}
-									<AddressSelect addresses={resolved} label="URL" link />
+									<AddressSelect addresses={resolved} label={messages.url} link />
 								{/if}
 							{/each}
 						</div>
@@ -429,7 +432,7 @@
 					<div class="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
 						<div class="flex min-w-0 items-center gap-1">
 							{#if module.autoStart && !isSystem}
-								<Badge variant="secondary">Auto-start</Badge>
+								<Badge variant="secondary">{messages.autoStartLabel}</Badge>
 							{/if}
 						</div>
 						<div
@@ -440,7 +443,7 @@
 								variant="ghost"
 								class="size-7"
 								onclick={() => openLogsDialog(module)}
-								title="View logs"
+								title={messages.viewLogs}
 							>
 								<Terminal class="size-3.5" />
 							</Button>
@@ -449,7 +452,7 @@
 								variant="ghost"
 								class="size-7"
 								onclick={() => openEditDialog(module)}
-								title="Edit module"
+								title={messages.editModule}
 							>
 								<Settings class="size-3.5" />
 							</Button>
@@ -460,7 +463,7 @@
 									class="size-7 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 									onclick={() => requestDelete(module)}
 									disabled={busy}
-									title="Delete module"
+									title={messages.deleteModule}
 								>
 									<Trash2 class="size-3.5" />
 								</Button>
@@ -471,17 +474,16 @@
 			{/each}
 		</div>
 		<p class="tabular text-xs text-muted-foreground">
-			{modules.length}
-			{modules.length === 1 ? 'instance' : 'instances'}
+			{messages.instanceCount(modules.length)}
 		</p>
 	{/if}
 </div>
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {deleteTarget?.name ?? 'module'}?"
-	description="This will stop and remove the container and all module data."
-	confirmLabel="Delete module"
+	title={messages.deleteWithName(deleteTarget?.name ?? messages.moduleFallbackLabel)}
+	description={messages.thisWillStopAndRemoveTheContainerAnd}
+	confirmLabel={messages.deleteModule}
 	destructive
 	onConfirm={confirmDelete}
 />

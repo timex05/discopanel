@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount, onDestroy } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { ScrollText, Download, Loader2, AlertCircle, ArrowDown } from '@lucide/svelte';
@@ -34,7 +35,7 @@
 			fileSize = Number(response.size);
 
 			if (showToast) {
-				notify.success('Logs refreshed');
+				notify.success(messages.logsRefreshed);
 			}
 
 			// Auto-scroll to latest log line when pinned
@@ -46,9 +47,9 @@
 				}, 50);
 			}
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Unknown error occurred';
+			const message = error instanceof Error ? error.message : messages.unknownErrorOccurred;
 			if (showToast) {
-				notify.error('Failed to load logs', { description: message });
+				notify.error(messages.failedToLoadLogs, { description: message });
 			}
 			console.error('Failed to load logs:', error);
 		} finally {
@@ -80,7 +81,7 @@
 		a.download = filename || 'discopanel.log';
 		a.click();
 		URL.revokeObjectURL(url);
-		notify.success('Logs downloaded');
+		notify.success(messages.logsDownloaded);
 	}
 
 	onMount(() => {
@@ -136,7 +137,7 @@
 							<Download class="size-3.5" />
 						</Button>
 					</Tooltip.Trigger>
-					<Tooltip.Content>Download logs</Tooltip.Content>
+					<Tooltip.Content>{messages.downloadLogs}</Tooltip.Content>
 				</Tooltip.Root>
 			</div>
 		</div>
@@ -147,15 +148,15 @@
 					class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-terminal-foreground/35"
 				>
 					<Loader2 class="mb-2 size-6 animate-spin" />
-					<p class="font-mono text-sm">Loading logs...</p>
+					<p class="font-mono text-sm">{messages.loadingLogs}</p>
 				</div>
 			{:else if !logs}
 				<div
 					class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-terminal-foreground/35"
 				>
 					<AlertCircle class="mb-2 size-6" />
-					<p class="font-mono text-sm">No logs available</p>
-					<p class="font-mono text-xs">File logging may not be enabled in your configuration.</p>
+					<p class="font-mono text-sm">{messages.noLogsAvailable}</p>
+					<p class="font-mono text-xs">{messages.fileLoggingMayNotBeEnabledInYour}</p>
 				</div>
 			{:else}
 				<pre
@@ -169,7 +170,7 @@
 						onclick={scrollToBottom}
 					>
 						<ArrowDown class="size-3" />
-						Follow output
+						{messages.followOutput}
 					</button>
 				{/if}
 			{/if}
@@ -179,8 +180,7 @@
 	<div class="flex shrink-0 items-start gap-3 rounded-lg border bg-muted/30 px-4 py-3">
 		<ScrollText class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 		<p class="text-xs leading-relaxed text-muted-foreground">
-			Showing the last 500 lines, refreshed every 5 seconds. For complete logs, download the file or
-			generate a support bundle from the Support tab.
+			{messages.showingTheLast500LinesRefreshedEvery5}
 		</p>
 	</div>
 </div>

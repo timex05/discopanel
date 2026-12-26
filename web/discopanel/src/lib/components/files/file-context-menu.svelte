@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { FileInfo } from '$lib/proto/discopanel/v1/file_pb';
 	import { isArchiveFile } from './tree.svelte';
 	import {
@@ -100,30 +101,30 @@
 			{#if file?.isEditable}
 				<button class={itemClass} onclick={() => handleAction(onEdit)}>
 					<FileEdit class="size-3.5" />
-					Edit
+					{messages.edit}
 				</button>
 			{/if}
 
 			{#if file}
 				<button class={itemClass} onclick={() => handleAction(onRename)}>
 					<Pencil class="size-3.5" />
-					Rename
+					{messages.rename}
 				</button>
 			{/if}
 
 			<button class={itemClass} onclick={() => handleAction(onCopy)}>
 				<Copy class="size-3.5" />
-				Copy{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
+				{messages.copy}{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
 			</button>
 
 			<button class={itemClass} onclick={() => handleAction(onMove)}>
 				<FolderInput class="size-3.5" />
-				Move to...{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
+				{messages.moveTo}{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
 			</button>
 
 			<button class={itemClass} onclick={() => handleAction(onDownload)}>
 				<Download class="size-3.5" />
-				Download{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
+				{messages.download}{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
 			</button>
 
 			<div class="my-1 h-px bg-border"></div>
@@ -131,28 +132,28 @@
 			{#if file?.isDir}
 				<button class={itemClass} onclick={() => handleAction(onNewFile)}>
 					<FilePlus class="size-3.5" />
-					New file
+					{messages.newFile}
 				</button>
 				<button class={itemClass} onclick={() => handleAction(onNewFolder)}>
 					<FolderPlus class="size-3.5" />
-					New folder
+					{messages.newFolder}
 				</button>
 				<button class={itemClass} onclick={() => handleAction(onUpload)}>
 					<Upload class="size-3.5" />
-					Upload here
+					{messages.uploadHere}
 				</button>
 				<div class="my-1 h-px bg-border"></div>
 			{/if}
 
 			<button class={itemClass} onclick={() => handleAction(onCompress)}>
 				<Archive class="size-3.5" />
-				Compress{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
+				{messages.compress}{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
 			</button>
 
 			{#if isArchiveFile(file)}
 				<button class={itemClass} onclick={() => handleAction(onExtract)}>
 					<Package class="size-3.5" />
-					Extract
+					{messages.extract}
 				</button>
 			{/if}
 
@@ -160,7 +161,7 @@
 
 			<button class={dangerClass} onclick={() => handleAction(onDelete)}>
 				<Trash2 class="size-3.5" />
-				Delete{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
+				{messages.delete}{hasSelection && selectedCount > 1 ? ` (${selectedCount})` : ''}
 			</button>
 		</div>
 	</div>

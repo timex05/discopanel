@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import {
 		Dialog,
 		DialogContent,
@@ -120,7 +121,7 @@
 			originalContent = text;
 			contentLoaded = true;
 		} catch {
-			notify.error('Failed to load file content');
+			notify.error(messages.failedToLoadFileContent);
 			onClose();
 		} finally {
 			loading = false;
@@ -137,11 +138,11 @@
 				path: file.path,
 				content: new TextEncoder().encode(content)
 			});
-			notify.success('File saved successfully');
+			notify.success(messages.fileSavedSuccessfully);
 			originalContent = content;
 			onSave?.();
 		} catch {
-			notify.error('Failed to save file');
+			notify.error(messages.failedToSaveFile);
 		} finally {
 			saving = false;
 		}
@@ -299,7 +300,7 @@
 				size="icon"
 				class="size-8"
 				onclick={toggleFullscreen}
-				title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+				title={isFullscreen ? messages.exitFullscreen : messages.enterFullscreen}
 			>
 				{#if isFullscreen}
 					<Minimize2 class="size-4" />
@@ -307,9 +308,15 @@
 					<Maximize2 class="size-4" />
 				{/if}
 			</Button>
-			<Button variant="ghost" size="icon" class="size-8" onclick={requestClose} title="Close">
+			<Button
+				variant="ghost"
+				size="icon"
+				class="size-8"
+				onclick={requestClose}
+				title={messages.close}
+			>
 				<X class="size-4" />
-				<span class="sr-only">Close</span>
+				<span class="sr-only">{messages.close}</span>
 			</Button>
 		</div>
 		<DialogHeader class="shrink-0">
@@ -320,7 +327,7 @@
 						<span class="text-sm text-status-warn">*</span>
 					{/if}
 				{:else}
-					File editor
+					{messages.fileEditor}
 				{/if}
 			</DialogTitle>
 			<DialogDescription class="font-mono text-xs">
@@ -346,23 +353,26 @@
 						{#if file}
 							{getFileLanguage(file.name)}
 						{:else}
-							plain text
+							{messages.plainText}
 						{/if}
 					</span>
 					<span class="tabular hidden sm:inline">
-						{content.split('\n').length} lines, {content.length} characters
+						{messages.linesCharacters({
+							value1: content.split('\n').length,
+							length: content.length
+						})}
 					</span>
 					{#if isDirty}
-						<span class="text-status-warn">Modified</span>
+						<span class="text-status-warn">{messages.modified}</span>
 					{:else}
-						<span class="text-status-ok">Saved</span>
+						<span class="text-status-ok">{messages.saved}</span>
 					{/if}
 				</div>
 				<div class="flex shrink-0 items-center gap-2">
-					<span class="hidden text-xs text-muted-foreground sm:inline">Ctrl+S to save</span>
+					<span class="hidden text-xs text-muted-foreground sm:inline">{messages.ctrlSToSave}</span>
 					<Button variant="outline" onclick={requestClose}>
 						<X class="size-4" />
-						Close
+						{messages.close}
 					</Button>
 					<Button
 						onclick={handleSave}
@@ -374,7 +384,7 @@
 						{:else}
 							<Save class="size-4" />
 						{/if}
-						Save
+						{messages.save}
 					</Button>
 				</div>
 			</div>
@@ -384,9 +394,9 @@
 
 <ConfirmDialog
 	bind:open={showDiscardConfirm}
-	title="Discard unsaved changes?"
-	description={`Your edits to ${file?.name ?? 'this file'} have not been saved and will be lost.`}
-	confirmLabel="Discard changes"
+	title={messages.discardUnsavedChanges}
+	description={messages.discardFileEdits(file?.name ?? messages.thisFileFallback)}
+	confirmLabel={messages.discardChanges}
 	destructive
 	onConfirm={() => onClose()}
 />

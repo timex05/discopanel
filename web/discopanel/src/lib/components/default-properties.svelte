@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { centerInRail } from '$lib/utils';
 	import { onMount, untrack } from 'svelte';
 	import { SvelteURL } from 'svelte/reactivity';
@@ -94,7 +95,7 @@
 		const url = new SvelteURL(window.location.href);
 		url.hash = key;
 		const success = await copyToClipboard(url.toString());
-		if (success) notify.success('Link copied to clipboard');
+		if (success) notify.success(messages.linkCopiedToClipboard);
 	}
 
 	function checkUrlHash() {
@@ -130,8 +131,8 @@
 	<div class="flex min-h-0 flex-1 flex-col justify-center rounded-xl border bg-card">
 		<EmptyState
 			icon={FileSliders}
-			title="No properties found"
-			description="Unable to load the default server properties."
+			title={messages.noPropertiesFound}
+			description={messages.unableToLoadTheDefaultServerProperties}
 		/>
 	</div>
 {:else}
@@ -139,12 +140,12 @@
 		<aside class="flex shrink-0 flex-col md:min-h-0 md:w-52">
 			<div class="relative mb-3 shrink-0">
 				<Search class="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-				<Input placeholder="Search settings..." class="h-8 pl-8" bind:value={searchQuery} />
+				<Input placeholder={messages.searchSettings} class="h-8 pl-8" bind:value={searchQuery} />
 				{#if searching}
 					<button
 						class="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
 						onclick={() => (searchQuery = '')}
-						title="Clear search"
+						title={messages.clearSearch}
 					>
 						<X class="size-3.5" />
 					</button>
@@ -155,7 +156,7 @@
 				class="flex gap-1 overflow-x-auto pb-1 md:min-h-0 md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto md:pb-0"
 				class:opacity-50={searching}
 			>
-				<span class="stat-label hidden px-2.5 pb-1 md:block">Defaults</span>
+				<span class="stat-label hidden px-2.5 pb-1 md:block">{messages.defaults}</span>
 				{#each form.visibleCategories as category (category.name)}
 					{@const slug = categorySlug(category.name)}
 					{@const isActive = !searching && activeCategory === slug}
@@ -185,7 +186,7 @@
 				<div
 					class="flex min-h-0 flex-1 items-center justify-center rounded-xl border bg-card text-sm text-muted-foreground"
 				>
-					No settings match "{searchQuery}"
+					{messages.noSettingsMatch(searchQuery)}
 				</div>
 			{:else}
 				<section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
@@ -196,8 +197,7 @@
 							>
 								<h3 class="text-sm font-semibold">{group.name}</h3>
 								<span class="text-xs text-muted-foreground">
-									{group.properties.length}
-									{group.properties.length === 1 ? 'setting' : 'settings'}
+									{messages.settingCount(group.properties.length)}
 								</span>
 							</header>
 							<div class="divide-y">
@@ -221,12 +221,12 @@
 					class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3"
 				>
 					<span class="text-sm font-medium">
-						{form.modifiedKeys.size} unsaved {form.modifiedKeys.size === 1 ? 'change' : 'changes'}
+						{messages.unsavedCount(form.modifiedKeys.size)}
 					</span>
 					<div class="flex items-center gap-2">
 						<Button variant="outline" size="sm" onclick={() => form.reset()} disabled={saving}>
 							<RotateCcw class="size-4" />
-							Discard
+							{messages.discard}
 						</Button>
 						<Button size="sm" onclick={handleSave} disabled={saving} class="min-w-28">
 							{#if saving}
@@ -234,7 +234,7 @@
 							{:else}
 								<Save class="size-4" />
 							{/if}
-							Save changes
+							{messages.saveChanges}
 						</Button>
 					</div>
 				</div>

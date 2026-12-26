@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { FileInfo } from '$lib/proto/discopanel/v1/file_pb';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { EmptyState } from '$lib/components/app';
@@ -64,9 +65,11 @@
 		</div>
 		<!-- Spacer matching row expand chevron -->
 		<div class="w-4 shrink-0"></div>
-		<div class="stat-label flex-1 pl-1">Name</div>
-		<span class="stat-label w-16 shrink-0 text-right">Size</span>
-		<span class="stat-label hidden w-20 shrink-0 text-right sm:inline-block">Modified</span>
+		<div class="stat-label flex-1 pl-1">{messages.name}</div>
+		<span class="stat-label w-16 shrink-0 text-right">{messages.size}</span>
+		<span class="stat-label hidden w-20 shrink-0 text-right sm:inline-block"
+			>{messages.modified}</span
+		>
 	</div>
 
 	{#each flatFiles as file (file.path)}
@@ -92,8 +95,8 @@
 	{#if flatFiles.length === 0}
 		<EmptyState
 			icon={SearchX}
-			title={filterText ? `No matches for "${filterText}"` : 'No files found'}
-			description={filterText ? 'Try a different filter.' : ''}
+			title={filterText ? messages.noMatchingFiles(filterText) : messages.noFilesFound}
+			description={filterText ? messages.tryADifferentFilter : ''}
 			class="py-10"
 		/>
 	{/if}

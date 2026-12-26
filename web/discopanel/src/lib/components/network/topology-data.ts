@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import type { Edge, Node } from '@xyflow/svelte';
 import {
 	NetworkOwnerKind,
@@ -174,12 +175,12 @@ const LANE_ORDER: ModuleProtocol[] = [
 const LANE_LABEL: Record<number, string> = {
 	[ModuleProtocol.MINECRAFT]: 'minecraft',
 	[ModuleProtocol.HTTP]: 'http',
-	[ModuleProtocol.TCP]: 'tcp relay',
-	[ModuleProtocol.UDP]: 'udp relay'
+	[ModuleProtocol.TCP]: messages.tcpRelay,
+	[ModuleProtocol.UDP]: messages.udpRelay
 };
 
 export function laneLabel(protocol: ModuleProtocol): string {
-	return LANE_LABEL[protocol] ?? 'tcp relay';
+	return LANE_LABEL[protocol] ?? messages.tcpRelay;
 }
 
 // Check whether protocol forwards raw traffic without hostnames
@@ -463,7 +464,7 @@ export function buildGraph(
 		listenerEntries.push({
 			id: `listener:${res.ownerId}`,
 			port: res.port,
-			name: isPanel ? 'DiscoPanel' : row?.name || res.detail || `Port ${res.port}`,
+			name: isPanel ? 'DiscoPanel' : row?.name || res.detail || messages.portNumber(res.port),
 			enabled: row?.enabled ?? true,
 			isDefault: row?.isDefault ?? false,
 			autoCreated: row?.autoCreated ?? false,
@@ -514,7 +515,7 @@ export function buildGraph(
 		listenerEntries.push({
 			id: `listener:port:${port}`,
 			port,
-			name: `Port ${port}`,
+			name: messages.portNumber(port),
 			enabled: true,
 			isDefault: false,
 			autoCreated: true,
@@ -583,7 +584,7 @@ export function buildGraph(
 	// Append add-listener action node to listener column
 	if (topology.proxyEnabled) {
 		addNode('add-listener', 'action', 2, HEIGHTS.action, 0, {
-			label: 'Add listener',
+			label: messages.addListener,
 			selection: { kind: 'listener-create' }
 		} satisfies ActionNodeData);
 	}
@@ -731,7 +732,7 @@ export function buildGraph(
 		addNode(id, 'entry', 2, HEIGHTS.entry, 1, {
 			title: `:${res.port}`,
 			port: res.port,
-			sub: `direct port · ${transport}`,
+			sub: messages.directPortTransport(transport),
 			bound: !!owner,
 			live,
 			selection: { kind: 'entry', port: res.port, transport }
@@ -859,10 +860,14 @@ export function buildGraph(
 	// Create background zone boxes around each column group
 	const bounds = contentBounds(items, positions);
 	const zoneSpecs = [
-		{ id: 'zone:internet', label: 'Internet', sub: 'public network' },
-		{ id: 'zone:router', label: 'Router', sub: 'network edge' },
-		{ id: 'zone:machine', label: 'This machine', sub: topology.lanIp || 'local network' },
-		{ id: 'zone:containers', label: 'Containers', sub: 'docker network' }
+		{ id: 'zone:internet', label: messages.internet, sub: messages.publicNetwork },
+		{ id: 'zone:router', label: messages.router, sub: messages.networkEdge },
+		{
+			id: 'zone:machine',
+			label: messages.thisMachine,
+			sub: topology.lanIp || messages.localNetwork
+		},
+		{ id: 'zone:containers', label: messages.containers, sub: messages.dockerNetwork }
 	];
 	const zoneNodes: Node[] = [];
 	for (const spec of zoneSpecs) {

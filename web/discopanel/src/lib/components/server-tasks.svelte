@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { rpcClient, rpcErrorMessage, silentCallOptions } from '$lib/api/rpc-client';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { notify } from '$lib/stores/activity.svelte';
@@ -136,35 +137,35 @@
 	>([
 		{
 			id: 'general',
-			label: 'General',
+			label: messages.general,
 			icon: FileText,
-			title: 'General',
-			description: 'Task name, type, and configuration'
+			title: messages.general,
+			description: messages.taskNameTypeAndConfiguration
 		},
 		...(taskType === TaskType.WEBHOOK
 			? [
 					{
 						id: 'payload' as DialogSection,
-						label: 'Payload',
+						label: messages.payload,
 						icon: WebhookIcon,
-						title: 'Payload',
-						description: 'Customize the request body sent to the webhook'
+						title: messages.payload,
+						description: messages.customizeTheRequestBodySentToTheWebhook
 					}
 				]
 			: []),
 		{
 			id: 'schedule',
-			label: 'Schedule',
+			label: messages.schedule,
 			icon: Clock,
-			title: 'Schedule',
-			description: 'When and how often the task runs'
+			title: messages.schedule,
+			description: messages.whenAndHowOftenTheTaskRuns
 		},
 		{
 			id: 'advanced',
-			label: 'Advanced',
+			label: messages.advanced,
 			icon: Wrench,
-			title: 'Advanced',
-			description: 'Timeouts, retries, and execution conditions'
+			title: messages.advanced,
+			description: messages.timeoutsRetriesAndExecutionConditions
 		}
 	]);
 
@@ -292,19 +293,19 @@
 	};
 
 	const TEMPLATE_VARIABLES: [string, string][] = [
-		['{{.event}}', 'Event name'],
-		['{{.is_<event>}}', 'True for the firing event'],
-		['{{.timestamp}}', 'ISO 8601 timestamp'],
-		['{{.title}}', 'Event title'],
-		['{{.server_id}}', 'Server ID'],
-		['{{.server_name}}', 'Server name'],
-		['{{.server_status}}', 'Server status'],
-		['{{.server_mc_version}}', 'MC version'],
-		['{{.server_mod_loader}}', 'Mod loader'],
-		['{{.server_players_online}}', 'Player count'],
-		['{{.server_max_players}}', 'Max players'],
-		['{{.server_port}}', 'Server port'],
-		['{{.player}}', 'Player name (player events)']
+		['{{.event}}', messages.eventName],
+		['{{.is_<event>}}', messages.trueForTheFiringEvent],
+		['{{.timestamp}}', messages.iSO8601Timestamp],
+		['{{.title}}', messages.eventTitle],
+		['{{.server_id}}', messages.serverID],
+		['{{.server_name}}', messages.serverName],
+		['{{.server_status}}', messages.serverStatus],
+		['{{.server_mc_version}}', messages.mcVersion],
+		['{{.server_mod_loader}}', messages.modLoader],
+		['{{.server_players_online}}', messages.playerCount],
+		['{{.server_max_players}}', messages.maxPlayers],
+		['{{.server_port}}', messages.serverPort],
+		['{{.player}}', messages.playerNamePlayerEvents]
 	];
 
 	let displayValue = $derived(
@@ -374,7 +375,7 @@
 			tasks = response.tasks;
 			await loadSchedulerStatus();
 		} catch (_e) {
-			notify.error('Failed to load tasks');
+			notify.error(messages.failedToLoadTasks);
 		} finally {
 			loading = false;
 		}
@@ -473,27 +474,27 @@
 
 	async function saveTask() {
 		if (!taskName.trim()) {
-			notify.error('Task name is required');
+			notify.error(messages.taskNameIsRequired);
 			return;
 		}
 		if (taskType === TaskType.COMMAND && !commandConfig.command.trim()) {
-			notify.error('A command is required for command tasks');
+			notify.error(messages.aCommandIsRequiredForCommandTasks);
 			return;
 		}
 		if (taskType === TaskType.SCRIPT && !scriptConfig.scriptPath.trim()) {
-			notify.error('A script path is required for script tasks');
+			notify.error(messages.aScriptPathIsRequiredForScriptTasks);
 			return;
 		}
 		if (scheduleType === ScheduleType.CRON && !cronExpr.trim()) {
-			notify.error('A cron expression is required');
+			notify.error(messages.aCronExpressionIsRequired);
 			return;
 		}
 		if (taskType === TaskType.WEBHOOK && !webhookConfig.url.trim()) {
-			notify.error('Webhook URL is required');
+			notify.error(messages.webhookURLIsRequired);
 			return;
 		}
 		if (scheduleType === ScheduleType.EVENT && eventTriggers.length === 0) {
-			notify.error('At least one event trigger is required');
+			notify.error(messages.atLeastOneEventTriggerIsRequired);
 			return;
 		}
 
@@ -555,7 +556,7 @@
 					clearEventTriggers: !isEventScheduled
 				});
 				await rpcClient.task.updateTask(request);
-				notify.success('Task updated successfully');
+				notify.success(messages.taskUpdatedSuccessfully);
 			} else {
 				const request = create(CreateTaskRequestSchema, {
 					serverId: server.id,
@@ -575,13 +576,13 @@
 					eventTriggers: isEventScheduled ? eventTriggers : []
 				});
 				await rpcClient.task.createTask(request);
-				notify.success('Task created successfully');
+				notify.success(messages.taskCreatedSuccessfully);
 			}
 			showCreateDialog = false;
 			resetForm();
 			await loadTasks();
 		} catch (error: unknown) {
-			notify.error(rpcErrorMessage(error, 'Failed to save task'));
+			notify.error(rpcErrorMessage(error, messages.failedToSaveTask));
 		} finally {
 			creating = false;
 		}
@@ -593,10 +594,10 @@
 				task.status === TaskStatus.ENABLED ? TaskStatus.DISABLED : TaskStatus.ENABLED;
 			const request = create(ToggleTaskRequestSchema, { id: task.id, status: newStatus });
 			await rpcClient.task.toggleTask(request);
-			notify.success(`Task ${newStatus === TaskStatus.ENABLED ? 'enabled' : 'disabled'}`);
+			notify.success(messages.taskState(newStatus === TaskStatus.ENABLED));
 			await loadTasks();
 		} catch (_e) {
-			notify.error('Failed to toggle task');
+			notify.error(messages.failedToToggleTask);
 		}
 	}
 
@@ -606,10 +607,10 @@
 		try {
 			const request = create(TriggerTaskRequestSchema, { id: task.id });
 			await rpcClient.task.triggerTask(request);
-			notify.success('Task triggered successfully');
+			notify.success(messages.taskTriggeredSuccessfully);
 			await loadTasks();
 		} catch (error: unknown) {
-			notify.error(rpcErrorMessage(error, 'Failed to trigger task'));
+			notify.error(rpcErrorMessage(error, messages.failedToTriggerTask));
 		} finally {
 			if (runningTaskId === task.id) runningTaskId = null;
 		}
@@ -625,10 +626,10 @@
 		try {
 			const request = create(DeleteTaskRequestSchema, { id: deleteTarget.id });
 			await rpcClient.task.deleteTask(request);
-			notify.success('Task deleted successfully');
+			notify.success(messages.taskDeletedSuccessfully);
 			await loadTasks();
 		} catch (_e) {
-			notify.error('Failed to delete task');
+			notify.error(messages.failedToDeleteTask);
 		}
 	}
 
@@ -641,7 +642,7 @@
 			const response = await rpcClient.task.listTaskExecutions(request);
 			taskHistory = response.executions;
 		} catch (_e) {
-			notify.error('Failed to load task history');
+			notify.error(messages.failedToLoadTaskHistory);
 		} finally {
 			historyLoading = false;
 		}
@@ -658,7 +659,7 @@
 			});
 			taskHistory = response.executions;
 		} catch (_e) {
-			notify.error('Failed to load run history');
+			notify.error(messages.failedToLoadRunHistory);
 		} finally {
 			historyLoading = false;
 		}
@@ -667,11 +668,11 @@
 	async function cancelExecution(executionId: string) {
 		try {
 			await rpcClient.task.cancelExecution({ id: executionId });
-			notify.success('Execution cancelled');
+			notify.success(messages.executionCancelled);
 			if (selectedTask) await viewHistory(selectedTask);
 			else await viewServerHistory();
 		} catch (_e) {
-			notify.error('Failed to cancel execution');
+			notify.error(messages.failedToCancelExecution);
 		}
 	}
 
@@ -734,40 +735,42 @@
 	function getScheduleLabel(task: ScheduledTask): string {
 		switch (task.schedule) {
 			case ScheduleType.CRON:
-				return `Cron: ${task.cronExpr}`;
+				return messages.cron(task.cronExpr);
 			case ScheduleType.INTERVAL:
-				return `Every ${formatInterval(task.intervalSecs)}`;
+				return messages.every(formatInterval(task.intervalSecs));
 			case ScheduleType.ONCE:
-				return task.runAt ? `Once at ${formatDateTime(task.runAt)}` : 'Once';
+				return task.runAt ? messages.onceAt(formatDateTime(task.runAt)) : messages.once;
 			case ScheduleType.EVENT:
-				return `On ${(task.eventTriggers || []).map(getEventTypeLabel).join(', ') || 'none'}`;
+				return messages.onEvents(
+					(task.eventTriggers || []).map(getEventTypeLabel).join(', ') || messages.noneLowercase
+				);
 			default:
-				return 'Unknown';
+				return messages.unknown;
 		}
 	}
 
 	function formatInterval(seconds: number): string {
-		if (seconds < 60) return `${seconds}s`;
-		if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-		if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-		return `${Math.floor(seconds / 86400)}d`;
+		if (seconds < 60) return messages.secondsShort(seconds);
+		if (seconds < 3600) return messages.minutesShort(Math.floor(seconds / 60));
+		if (seconds < 86400) return messages.hoursShort(Math.floor(seconds / 3600));
+		return messages.daysShort(Math.floor(seconds / 86400));
 	}
 
 	function formatDuration(ms: bigint): string {
 		const seconds = Number(ms) / 1000;
-		if (seconds < 1) return `${Number(ms)}ms`;
-		if (seconds < 60) return `${seconds.toFixed(1)}s`;
-		return `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`;
+		if (seconds < 1) return messages.millisecondsShort(Number(ms));
+		if (seconds < 60) return messages.secondsShort(seconds.toFixed(1));
+		return messages.minutesSeconds(Math.floor(seconds / 60), Math.floor(seconds % 60));
 	}
 
 	function formatNextRun(task: ScheduledTask): string {
 		const date = timestampToDate(task.nextRun);
-		if (!date) return 'Not scheduled';
+		if (!date) return messages.notScheduled;
 		const diff = date.getTime() - Date.now();
-		if (diff < 0) return 'Overdue';
-		if (diff < 60000) return 'Less than a minute';
-		if (diff < 3600000) return `${Math.floor(diff / 60000)}m`;
-		if (diff < 86400000) return `${Math.floor(diff / 3600000)}h`;
+		if (diff < 0) return messages.overdue;
+		if (diff < 60000) return messages.lessThanAMinute;
+		if (diff < 3600000) return messages.minutesShort(Math.floor(diff / 60000));
+		if (diff < 86400000) return messages.hoursShort(Math.floor(diff / 3600000));
 		return formatDateTime(date);
 	}
 
@@ -778,8 +781,8 @@
 
 	async function copyVariable(variable: string) {
 		const ok = await copyToClipboard(variable);
-		if (ok) notify.success(`Copied ${variable}`);
-		else notify.error('Failed to copy to clipboard');
+		if (ok) notify.success(messages.copiedVariable(variable));
+		else notify.error(messages.failedToCopyToClipboard);
 	}
 
 	let scriptRoots = $derived([
@@ -793,22 +796,25 @@
 	}
 </script>
 
-<SectionCard title="Tasks" description="Scheduled backups, restarts, webhooks, and custom jobs">
+<SectionCard
+	title={messages.tasks}
+	description={messages.scheduledBackupsRestartsWebhooksAndCustomJobs}
+>
 	{#snippet action()}
 		{#if schedulerStatus && !schedulerStatus.running}
-			<span class="text-xs text-status-danger">Scheduler stopped</span>
+			<span class="text-xs text-status-danger">{messages.schedulerStopped}</span>
 		{:else if schedulerStatus && schedulerStatus.runningExecutions > 0}
 			<span class="text-xs text-muted-foreground">
-				{schedulerStatus.runningExecutions} running
+				{messages.runningCount(schedulerStatus.runningExecutions)}
 			</span>
 		{/if}
 		<Button variant="outline" size="sm" onclick={viewServerHistory}>
 			<History class="size-4" />
-			History
+			{messages.history}
 		</Button>
 		<Button size="sm" onclick={openCreateDialog}>
 			<Plus class="size-4" />
-			New task
+			{messages.newTask}
 		</Button>
 	{/snippet}
 
@@ -821,12 +827,12 @@
 	{:else if tasks.length === 0}
 		<EmptyState
 			icon={Clock}
-			title="No tasks yet"
-			description="Create a scheduled task or a webhook to react to server events."
+			title={messages.noTasksYet}
+			description={messages.createAScheduledTaskOrAWebhookTo}
 		>
 			<Button size="sm" onclick={openCreateDialog}>
 				<Plus class="size-4" />
-				New task
+				{messages.newTask}
 			</Button>
 		</EmptyState>
 	{:else}
@@ -852,7 +858,7 @@
 							<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 								<h4 class="truncate text-sm font-medium">{task.name}</h4>
 								{#if !enabled}
-									<Badge variant="secondary">Disabled</Badge>
+									<Badge variant="secondary">{messages.disabledLabel}</Badge>
 								{/if}
 								<Badge variant="outline">{getTaskTypeLabel(task.taskType)}</Badge>
 								{#if task.schedule === ScheduleType.EVENT}
@@ -870,7 +876,7 @@
 							{#if webhookUrlDisplay}
 								<div class="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
 									<span class="max-w-100 truncate font-mono">{webhookUrlDisplay}</span>
-									<CopyButton text={webhookUrlDisplay} label="Copy URL" class="size-6" />
+									<CopyButton text={webhookUrlDisplay} label={messages.copyURL} class="size-6" />
 								</div>
 							{/if}
 							<div
@@ -881,10 +887,10 @@
 									{getScheduleLabel(task)}
 								</span>
 								{#if task.nextRun && enabled && task.schedule !== ScheduleType.EVENT}
-									<span class="tabular">Next: {formatNextRun(task)}</span>
+									<span class="tabular">{messages.nextExecution(formatNextRun(task))}</span>
 								{/if}
 								{#if task.lastRun}
-									<span class="tabular">Last: {formatDateTime(task.lastRun)}</span>
+									<span class="tabular">{messages.last(formatDateTime(task.lastRun))}</span>
 								{/if}
 							</div>
 						</div>
@@ -897,8 +903,8 @@
 									size="icon"
 									class="size-8"
 									onclick={() => triggerTask(task)}
-									title="Run now"
-									aria-label="Run now"
+									title={messages.runNow}
+									aria-label={messages.runNow}
 									disabled={!enabled || runningTaskId === task.id}
 								>
 									{#if runningTaskId === task.id}
@@ -912,8 +918,8 @@
 									size="icon"
 									class="size-8"
 									onclick={() => viewHistory(task)}
-									title="View history"
-									aria-label="View history"
+									title={messages.viewHistory}
+									aria-label={messages.viewHistory}
 								>
 									<History class="size-4" />
 								</Button>
@@ -922,8 +928,8 @@
 									size="icon"
 									class="size-8"
 									onclick={() => openEditDialog(task)}
-									title="Edit"
-									aria-label="Edit"
+									title={messages.edit}
+									aria-label={messages.edit}
 								>
 									<Pencil class="size-4" />
 								</Button>
@@ -932,8 +938,8 @@
 									size="icon"
 									class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 									onclick={() => requestDelete(task)}
-									title="Delete"
-									aria-label="Delete"
+									title={messages.delete}
+									aria-label={messages.delete}
 								>
 									<Trash2 class="size-4" />
 								</Button>
@@ -941,7 +947,7 @@
 							<Switch
 								checked={enabled}
 								onCheckedChange={() => toggleTask(task)}
-								title={enabled ? 'Disable task' : 'Enable task'}
+								title={enabled ? messages.disableTask : messages.enableTask}
 							/>
 						</div>
 					</div>
@@ -973,7 +979,7 @@
 						</div>
 						<div class="min-w-0 flex-1">
 							<h3 class="truncate text-sm font-medium">
-								{taskName || (selectedTask ? 'Edit task' : 'New task')}
+								{taskName || (selectedTask ? messages.editTask : messages.newTask)}
 							</h3>
 							<p class="truncate text-xs text-muted-foreground">{getTaskTypeLabel(taskType)}</p>
 						</div>
@@ -984,21 +990,21 @@
 			<div class="max-w-2xl space-y-5">
 				{#if activeSection === 'general'}
 					<div class="space-y-2">
-						<Label for="taskName">Task name *</Label>
-						<Input id="taskName" bind:value={taskName} placeholder="Daily Backup" />
+						<Label for="taskName">{messages.taskName}</Label>
+						<Input id="taskName" bind:value={taskName} placeholder={messages.dailyBackup} />
 					</div>
 
 					<div class="space-y-2">
-						<Label for="taskDescription">Description</Label>
+						<Label for="taskDescription">{messages.description}</Label>
 						<Input
 							id="taskDescription"
 							bind:value={taskDescription}
-							placeholder="Runs every day at midnight"
+							placeholder={messages.runsEveryDayAtMidnight}
 						/>
 					</div>
 
 					<div class="space-y-2">
-						<Label>Task type</Label>
+						<Label>{messages.taskType}</Label>
 						<EnumSelect
 							schema={TaskTypeSchema}
 							options={TASK_TYPE_OPTIONS}
@@ -1010,116 +1016,117 @@
 					{#if taskType === TaskType.COMMAND}
 						<LabeledInput
 							id="command"
-							label="RCON command *"
+							label={messages.rconCommand}
 							bind:value={commandConfig.command}
-							placeholder="say Hello World!"
+							placeholder={messages.sayHelloWorld}
 							class="font-mono"
-							hint="The command to execute via RCON"
+							hint={messages.theCommandToExecuteViaRCON}
 						/>
 					{:else if taskType === TaskType.SCRIPT}
 						<PathInput
 							id="scriptPath"
-							label="Script path or executable *"
+							label={messages.scriptPathOrExecutable}
 							bind:value={scriptConfig.scriptPath}
 							placeholder="/data/scripts/cleanup.sh"
-							hint="Path to the script/executable inside the container"
+							hint={messages.pathToTheScriptExecutableInsideTheContainer}
 							mode="file"
 							roots={scriptRoots}
-							pickerTitle="Select script"
-							pickerDescription="Pick an executable from the server data directory"
+							pickerTitle={messages.selectScript}
+							pickerDescription={messages.pickAnExecutableFromTheServerDataDirectory}
 						/>
 						<LabeledInput
 							id="scriptArgs"
-							label="Arguments"
+							label={messages.arguments}
 							bind:value={scriptArgs}
-							placeholder="--verbose --level 2"
+							placeholder={messages.verboseLevel2}
 							class="font-mono"
-							hint="Space-separated arguments to pass to the script/executable"
+							hint={messages.spaceSeparatedArgumentsToPassToTheScript}
 						/>
 					{:else if taskType === TaskType.BACKUP}
 						<LabeledInput
 							id="backupName"
-							label="Backup name"
+							label={messages.backupName}
 							bind:value={backupConfig.backupName}
-							placeholder={taskName || 'Daily Backup'}
-							hint="Used as the archive filename prefix. Defaults to the task name."
+							placeholder={taskName || messages.dailyBackup}
+							hint={messages.usedAsTheArchiveFilenamePrefixDefaultsTo}
 						/>
 						<PathInput
 							id="backupPaths"
-							label="Paths to include"
+							label={messages.pathsToInclude}
 							bind:value={backupPaths}
-							placeholder="world, world_nether, world_the_end"
-							hint="Comma-separated paths relative to the server directory. Leave empty to back up the world directory."
+							placeholder={messages.worldWorldNetherWorldTheEnd}
+							hint={messages.commaSeparatedPathsRelativeToTheServerDirectory}
 							roots={backupRoots}
 							onSelect={appendBackupPath}
-							pickerTitle="Add backup path"
-							pickerDescription="Pick a folder or file to append to the list"
+							pickerTitle={messages.addBackupPath}
+							pickerDescription={messages.pickAFolderOrFileToAppendTo}
 						/>
 						<label
 							class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-accent/40"
 						>
 							<Switch bind:checked={backupConfig.compress} class="mt-0.5" />
 							<div class="space-y-0.5">
-								<span class="text-sm font-medium">Compress archive</span>
+								<span class="text-sm font-medium">{messages.compressArchive}</span>
 								<p class="text-xs text-muted-foreground">
-									Smaller backups at the cost of more CPU while archiving
+									{messages.smallerBackupsAtTheCostOfMoreCPU}
 								</p>
 							</div>
 						</label>
 						<div class="grid gap-4 sm:grid-cols-3">
 							<LabeledInput
 								id="retentionDays"
-								label="Retention (days)"
+								label={messages.retentionDays}
 								type="number"
 								bind:value={backupConfig.retentionDays}
 								min={0}
-								hint="Delete backups older than this. 0 = keep forever"
+								hint={messages.deleteBackupsOlderThanThis0KeepForever}
 							/>
 							<LabeledInput
 								id="minBackups"
-								label="Min backups"
+								label={messages.minBackups}
 								type="number"
 								bind:value={backupConfig.minBackups}
 								min={0}
 								disabled={backupConfig.retentionDays <= 0}
-								hint="Never expire by age below this many, even past retention"
+								hint={messages.neverExpireByAgeBelowThisManyEven}
 							/>
 							<LabeledInput
 								id="maxBackups"
-								label="Max backups"
+								label={messages.maxBackups}
 								type="number"
 								bind:value={backupConfig.maxBackups}
 								min={0}
-								hint="Hard cap, oldest deleted first. 0 = unlimited"
+								hint={messages.hardCapOldestDeletedFirst0Unlimited}
 							/>
 						</div>
 						<p class="text-xs text-muted-foreground">
-							World saving is automatically paused and flushed while the backup runs, then
-							re-enabled.
+							{messages.worldSavingIsAutomaticallyPausedAndFlushedWhile}
 						</p>
 					{:else if taskType === TaskType.WEBHOOK}
 						<LabeledInput
 							id="url"
-							label="Webhook URL *"
+							label={messages.webhookURL}
 							bind:value={webhookConfig.url}
 							placeholder="https://example.com/webhook"
 							class="font-mono"
-							hint="The endpoint the request is sent to. Discord/Slack/Teams/ntfy URLs are auto-detected for the default payload preset."
+							hint={messages.theEndpointTheRequestIsSentToDiscord}
 						/>
 					{:else}
 						<div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-							No additional configuration required for this task type.
+							{messages.noAdditionalConfigurationRequiredForThisTaskType}
 						</div>
 					{/if}
 				{:else if activeSection === 'payload' && taskType === TaskType.WEBHOOK}
 					<div class="flex items-center justify-between gap-4 rounded-lg border p-3">
 						<div>
-							<p class="text-sm font-medium">Customize payload</p>
+							<p class="text-sm font-medium">{messages.customizePayload}</p>
 							<p class="mt-0.5 text-xs text-muted-foreground">
 								{#if customizePayload}
-									Using a custom payload template
+									{messages.usingACustomPayloadTemplate}
 								{:else}
-									Using the default {presetLabels[getDefaultPresetKey(webhookConfig.url)]} preset
+									{messages.usingTheDefaultPreset(
+										presetLabels[getDefaultPresetKey(webhookConfig.url)]
+									)}
 								{/if}
 							</p>
 						</div>
@@ -1135,7 +1142,7 @@
 					</div>
 
 					<div class={!customizePayload ? 'pointer-events-none opacity-40' : ''}>
-						<p class="stat-label mb-1.5">Presets</p>
+						<p class="stat-label mb-1.5">{messages.presets}</p>
 						<div class="flex flex-wrap gap-1">
 							{#each Object.keys(presetLabels) as key (key)}
 								<Button
@@ -1163,7 +1170,7 @@
 					</div>
 
 					<div class={!customizePayload ? 'opacity-40' : ''}>
-						<p class="stat-label mb-1.5">Available variables</p>
+						<p class="stat-label mb-1.5">{messages.availableVariables}</p>
 						<div
 							class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border bg-muted/20 p-3 font-mono text-xs text-muted-foreground"
 						>
@@ -1171,7 +1178,7 @@
 								<button
 									type="button"
 									class="cursor-pointer text-left transition-colors hover:text-foreground"
-									title="Copy {variable}"
+									title={messages.copyWithVariable(variable)}
 									onclick={() => copyVariable(variable)}>{variable}</button
 								>
 								<span class="font-sans">{description}</span>
@@ -1180,7 +1187,7 @@
 					</div>
 				{:else if activeSection === 'schedule'}
 					<div class="space-y-2">
-						<Label>Schedule type</Label>
+						<Label>{messages.scheduleType}</Label>
 						<EnumSelect
 							schema={ScheduleTypeSchema}
 							options={SCHEDULE_TYPE_OPTIONS}
@@ -1192,32 +1199,32 @@
 					{#if scheduleType === ScheduleType.CRON}
 						<LabeledInput
 							id="cronExpr"
-							label="Cron expression *"
+							label={messages.cronExpression}
 							bind:value={cronExpr}
 							placeholder="0 0 * * *"
 							class="font-mono"
-							hint="Format: minute hour day month weekday, so 0 0 * * * runs daily at midnight"
+							hint={messages.formatMinuteHourDayMonthWeekdaySo0}
 						/>
 					{:else if scheduleType === ScheduleType.INTERVAL}
 						<LabeledInput
 							id="intervalSecs"
-							label="Interval (seconds)"
+							label={messages.intervalSeconds}
 							type="number"
 							bind:value={intervalSecs}
 							min={60}
-							hint="Minimum 60 seconds. Current: every {formatInterval(intervalSecs)}"
+							hint={messages.minimum60SecondsCurrentEveryWithValue(formatInterval(intervalSecs))}
 						/>
 					{:else if scheduleType === ScheduleType.ONCE}
 						<LabeledInput
 							id="runAt"
-							label="Run at"
+							label={messages.runAt}
 							type="datetime-local"
 							bind:value={runAt}
-							hint="The task runs once at this time, then is disabled"
+							hint={messages.theTaskRunsOnceAtThisTimeThen}
 						/>
 					{:else if scheduleType === ScheduleType.EVENT}
 						<div class="space-y-2">
-							<Label>Events *</Label>
+							<Label>{messages.eventsRequired}</Label>
 							<div class="space-y-1 rounded-lg border bg-muted/20 p-2">
 								{#each SERVER_EVENT_TYPES as { type, label, description } (type)}
 									<label
@@ -1235,7 +1242,7 @@
 								{/each}
 							</div>
 							<p class="text-xs text-muted-foreground">
-								The task runs whenever any selected event fires.
+								{messages.theTaskRunsWheneverAnySelectedEventFires}
 							</p>
 						</div>
 					{/if}
@@ -1243,70 +1250,70 @@
 					{#if taskType === TaskType.WEBHOOK}
 						<LabeledInput
 							id="secret"
-							label="Secret (optional)"
+							label={messages.secretOptional}
 							type="password"
 							bind:value={webhookSecret}
 							placeholder={originalWebhookHasSecret ? '(unchanged)' : 'HMAC signing secret'}
-							hint="Signs the payload with HMAC-SHA256 so the receiver can verify it."
+							hint={messages.signsThePayloadWithHMACSHA256SoThe}
 						/>
 
 						<div class="grid gap-4 sm:grid-cols-3">
 							<LabeledInput
 								id="maxRetries"
-								label="Max retries"
+								label={messages.maxRetries}
 								type="number"
 								bind:value={webhookConfig.maxRetries}
 								min={0}
 								max={10}
-								hint="Delivery attempts before giving up"
+								hint={messages.deliveryAttemptsBeforeGivingUp}
 							/>
 							<LabeledInput
 								id="retryDelayMs"
-								label="Retry delay (ms)"
+								label={messages.retryDelayMs}
 								type="number"
 								bind:value={webhookConfig.retryDelayMs}
 								min={100}
 								max={60000}
-								hint="Wait between delivery attempts"
+								hint={messages.waitBetweenDeliveryAttempts}
 							/>
 							<LabeledInput
 								id="webhookTimeout"
-								label="Timeout (ms)"
+								label={messages.timeoutMs}
 								type="number"
 								bind:value={webhookConfig.timeoutMs}
 								min={1000}
 								max={30000}
-								hint="Per-attempt request timeout"
+								hint={messages.perAttemptRequestTimeout}
 							/>
 						</div>
 					{:else}
 						<LabeledInput
 							id="timeout"
-							label="Timeout (seconds)"
+							label={messages.timeoutSeconds}
 							type="number"
 							bind:value={timeout}
 							min={10}
 							max={3600}
-							hint="Maximum execution time before the task is cancelled"
+							hint={messages.maximumExecutionTimeBeforeTheTaskIsCancelled}
 						/>
 
 						<div class="grid gap-4 sm:grid-cols-2">
 							<LabeledInput
 								id="retryCount"
-								label="Retry count"
+								label={messages.retryCount}
 								type="number"
 								bind:value={retryCount}
 								min={0}
 								max={10}
-								hint="Times to retry on failure. 0 = no retries"
+								hint={messages.timesToRetryOnFailure0NoRetries}
 							/>
 							<LabeledInput
 								id="retryDelay"
-								label="Retry delay (seconds)"
+								label={messages.retryDelaySeconds}
 								type="number"
 								bind:value={retryDelay}
 								min={1}
-								hint="Wait between retry attempts"
+								hint={messages.waitBetweenRetryAttempts}
 							/>
 						</div>
 
@@ -1315,13 +1322,13 @@
 						>
 							<Switch bind:checked={requireOnline} class="mt-0.5" />
 							<div class="space-y-0.5">
-								<span class="text-sm font-medium">Require server online</span>
+								<span class="text-sm font-medium">{messages.requireServerOnline}</span>
 								<p class="text-xs text-muted-foreground">
-									Skip this task when the server is offline
+									{messages.skipThisTaskWhenTheServerIsOffline}
 								</p>
 								{#if taskType === TaskType.BACKUP}
 									<p class="text-xs text-muted-foreground">
-										Backups started by the Server Stop event or the Run now button skip this check.
+										{messages.backupsStartedByTheServerStopEventOr}
 									</p>
 								{/if}
 							</div>
@@ -1331,13 +1338,13 @@
 			</div>
 
 			{#snippet footer()}
-				<Button variant="ghost" onclick={closeDialog}>Cancel</Button>
+				<Button variant="ghost" onclick={closeDialog}>{messages.cancel}</Button>
 				<Button onclick={saveTask} disabled={!taskName.trim() || creating} class="min-w-28">
 					{#if creating}
 						<Loader2 class="size-4 animate-spin" />
-						{selectedTask ? 'Saving...' : 'Creating...'}
+						{selectedTask ? messages.saving : messages.creating}
 					{:else}
-						{selectedTask ? 'Save changes' : 'Create task'}
+						{selectedTask ? messages.saveChanges : messages.createTask}
 					{/if}
 				</Button>
 			{/snippet}
@@ -1350,10 +1357,12 @@
 	<Dialog.Content class="max-h-[80vh] overflow-y-auto sm:max-w-2xl">
 		<Dialog.Header>
 			<Dialog.Title>
-				{selectedTask ? `Task history: ${selectedTask.name}` : 'Recent runs'}
+				{selectedTask ? messages.taskHistory(selectedTask.name) : messages.recentRuns}
 			</Dialog.Title>
 			<Dialog.Description>
-				{selectedTask ? 'Recent execution history for this task' : 'Latest runs across all tasks'}
+				{selectedTask
+					? messages.recentExecutionHistoryForThisTask
+					: messages.latestRunsAcrossAllTasks}
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -1362,7 +1371,7 @@
 				<Loader2 class="size-6 animate-spin text-muted-foreground" />
 			</div>
 		{:else if taskHistory.length === 0}
-			<EmptyState icon={History} title="No execution history yet" class="py-10" />
+			<EmptyState icon={History} title={messages.noExecutionHistoryYet} class="py-10" />
 		{:else}
 			<div class="space-y-2">
 				{#each taskHistory as execution (execution.id)}
@@ -1391,7 +1400,7 @@
 									onclick={() => cancelExecution(execution.id)}
 								>
 									<X class="size-3" />
-									Cancel
+									{messages.cancel}
 								</Button>
 							{:else if execution.duration}
 								<span class="tabular text-xs text-muted-foreground">
@@ -1422,16 +1431,16 @@
 		{/if}
 
 		<Dialog.Footer>
-			<Button variant="outline" onclick={closeHistory}>Close</Button>
+			<Button variant="outline" onclick={closeHistory}>{messages.close}</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {deleteTarget?.name ?? 'task'}?"
-	description="The task will no longer run. This cannot be undone."
-	confirmLabel="Delete task"
+	title={messages.deleteWithName(deleteTarget?.name ?? messages.taskFallbackLabel)}
+	description={messages.theTaskWillNoLongerRunThisCannot}
+	confirmLabel={messages.deleteTask}
 	destructive
 	onConfirm={confirmDelete}
 />

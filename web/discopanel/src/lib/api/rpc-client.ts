@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import {
 	createClient,
 	type Client,
@@ -93,7 +94,7 @@ const authInterceptor: Interceptor = (next) => async (req) => {
 
 		// Skip error notifications while offline overlay is visible
 		if (!isSilent && !onLoginPage && (!standalone || networkStore.isOnline())) {
-			const message = error instanceof Error ? error.message : 'An error occurred';
+			const message = error instanceof Error ? error.message : messages.anErrorOccurred;
 			notify.error(message);
 		}
 		throw error;

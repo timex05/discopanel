@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount, untrack } from 'svelte';
 	import { guardUnsavedChanges } from '$lib/utils/unsaved-guard.svelte';
 	import { goto } from '$app/navigation';
@@ -142,7 +143,7 @@
 				})
 			);
 			notify.success(
-				`Modpack set to ${modpackVersionLabel(selectedModpackVersion)}. Start the server to install it.`
+				messages.modpackSetToStartTheServerToInstall(modpackVersionLabel(selectedModpackVersion))
 			);
 			onUpdate?.();
 		} catch (error) {
@@ -310,7 +311,8 @@
 		modLoaders.filter((l) => l.provisionable || l.loader === server.modLoader)
 	);
 	let loaderDisplay = $derived(
-		modLoaders.find((l) => l.loader === formData.modLoader)?.displayName || 'Select a mod loader'
+		modLoaders.find((l) => l.loader === formData.modLoader)?.displayName ||
+			messages.selectAModLoader
 	);
 
 	// Reset form on server switch or rebase on refresh
@@ -362,7 +364,7 @@
 				memory: a.memory
 			}));
 		} catch {
-			notify.error('Failed to load version options');
+			notify.error(messages.failedToLoadVersionOptions);
 		} finally {
 			loadingOptions = false;
 		}
@@ -405,11 +407,11 @@
 		try {
 			await rpcClient.server.updateServer(buildUpdate());
 			notify.success(
-				stopped ? 'Settings saved' : 'Settings saved. Restart the server to apply changes.'
+				stopped ? messages.settingsSaved : messages.settingsSavedRestartTheServerToApplyChanges
 			);
 			onUpdate?.();
 		} catch (error) {
-			notify.error('Failed to save settings');
+			notify.error(messages.failedToSaveSettings);
 			console.error(error);
 		} finally {
 			saving = false;
@@ -431,10 +433,12 @@
 			const image = await encodeIconUpload(file);
 			const response = await rpcClient.server.uploadServerIcon({ id: server.id, image });
 			uploadedFavicon = response.favicon;
-			notify.success(stopped ? 'Server icon updated' : 'Server icon updated. Shows after restart.');
+			notify.success(
+				stopped ? messages.serverIconUpdated : messages.serverIconUpdatedShowsAfterRestart
+			);
 			onUpdate?.();
 		} catch {
-			notify.error('Failed to update the server icon');
+			notify.error(messages.failedToUpdateTheServerIcon);
 		} finally {
 			iconUploading = false;
 		}
@@ -484,7 +488,7 @@
 
 	function setDetached(checked: boolean) {
 		if (checked && proxied) {
-			notify.error('Proxied servers cannot run detached');
+			notify.error(messages.proxiedServersCannotRunDetached);
 			formData.detached = false;
 			return;
 		}
@@ -496,7 +500,7 @@
 
 	function setAutoStart(checked: boolean) {
 		if (formData.detached) {
-			notify.error('Detached servers cannot auto start');
+			notify.error(messages.detachedServersCannotAutoStart);
 			formData.autoStart = false;
 			return;
 		}
@@ -514,12 +518,12 @@
 	<div class="mb-1.5 flex items-center gap-1.5">
 		<Label for={forId} class="text-xs font-medium text-muted-foreground">{text}</Label>
 		{#if locked}
-			<span title="Stop the server to change">
+			<span title={messages.stopTheServerToChange}>
 				<Lock class="size-3 text-muted-foreground/50" />
 			</span>
 		{/if}
 		{#if fieldDirty(key)}
-			<span class="size-1.5 rounded-full bg-status-busy" title="Unsaved change"></span>
+			<span class="size-1.5 rounded-full bg-status-busy" title={messages.unsavedChange}></span>
 		{/if}
 	</div>
 {/snippet}
@@ -530,7 +534,7 @@
 			class="flex shrink-0 items-center gap-2 rounded-lg border border-status-busy/25 bg-status-busy/5 px-3 py-2 text-xs text-muted-foreground"
 		>
 			<Lock class="size-3.5 shrink-0 text-status-busy" />
-			Stop the server to change the version, loader, or image. Everything else applies on restart.
+			{messages.stopTheServerToChangeTheVersionLoader}
 		</p>
 	{/if}
 
@@ -538,21 +542,21 @@
 		<div class="w-full space-y-7 px-2 py-2">
 			{#if server.modpackId && (loadingModpack || modpackVersions.length > 0 || server.modpackUpdateVersionId)}
 				<section id="modpack" class="scroll-mt-4">
-					<h3 class="mb-2 text-sm font-medium">Modpack</h3>
+					<h3 class="mb-2 text-sm font-medium">{messages.modpack}</h3>
 					<div
 						class="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-start sm:justify-between"
 					>
 						<div class="min-w-0">
-							<p class="truncate text-sm font-medium">{modpack?.name ?? 'Modpack'}</p>
+							<p class="truncate text-sm font-medium">{modpack?.name ?? messages.modpack}</p>
 							{#if server.modpackVersionId}
 								<p class="mt-0.5 text-xs text-muted-foreground">
-									Installed {modpackVersionLabel(server.modpackVersionId)}
+									{messages.installed(modpackVersionLabel(server.modpackVersionId))}
 								</p>
 							{/if}
 							{#if server.modpackUpdateVersionId}
 								<p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-status-busy">
 									<CircleArrowUp class="size-3.5 shrink-0" />
-									<span>{server.modpackUpdateVersionName} is available</span>
+									<span>{messages.isAvailable(server.modpackUpdateVersionName)}</span>
 									{#if server.modpackUpdateFileDate}
 										<span class="text-muted-foreground">
 											· {formatDate(server.modpackUpdateFileDate)}
@@ -565,14 +569,14 @@
 											disabled={ignoringUpdate}
 											onclick={ignoreModpackUpdate}
 										>
-											Ignore
+											{messages.ignore}
 										</button>
 									{/if}
 								</p>
 							{/if}
 						</div>
 						<div class="flex w-full flex-col gap-2 sm:w-72 sm:shrink-0">
-							{@render fieldLabel('modpackVersion', 'modpack_version', 'Version', !stopped)}
+							{@render fieldLabel('modpackVersion', 'modpack_version', messages.version, !stopped)}
 							<Select
 								type="single"
 								value={selectedModpackVersion}
@@ -586,13 +590,13 @@
 								<SelectTrigger id="modpack_version" class="h-9 w-full">
 									<span class="truncate">
 										{#if loadingModpack}
-											Loading versions...
+											{messages.loadingVersions}
 										{:else if selectedModpackVersion}
 											{modpackVersionLabel(selectedModpackVersion)}
 										{:else if modpackVersions.length === 0}
-											No versions published
+											{messages.noVersionsPublished}
 										{:else}
-											Select a version
+											{messages.selectAVersion}
 										{/if}
 									</span>
 								</SelectTrigger>
@@ -604,9 +608,9 @@
 												({enumLabel(ReleaseTypeSchema, version.releaseType)})
 											{/if}
 											{#if version.id === server.modpackVersionId}
-												· installed
+												{messages.installedSuffix}
 											{:else if version.id === server.modpackUpdateVersionId}
-												· newer
+												{messages.newer}
 											{/if}
 										</SelectItem>
 									{/each}
@@ -622,7 +626,7 @@
 								{:else}
 									<CircleArrowUp class="size-4" />
 								{/if}
-								Install version
+								{messages.installVersion}
 							</Button>
 						</div>
 					</div>
@@ -630,12 +634,12 @@
 			{/if}
 
 			<section id="runtime" class="scroll-mt-4">
-				<h3 class="mb-2 text-sm font-medium">Runtime</h3>
+				<h3 class="mb-2 text-sm font-medium">{messages.runtime}</h3>
 				<div
 					class="grid gap-x-4 gap-y-4 rounded-xl border bg-card p-4 sm:grid-cols-2 xl:grid-cols-3"
 				>
 					<div id="panel-mcVersion" class={ring('panel-mcVersion')}>
-						{@render fieldLabel('mcVersion', 'mc_version', 'Minecraft version', !stopped)}
+						{@render fieldLabel('mcVersion', 'mc_version', messages.minecraftVersion, !stopped)}
 						<Select
 							type="single"
 							disabled={loadingOptions || !stopped}
@@ -643,7 +647,7 @@
 							onValueChange={(value: string | undefined) => (formData.mcVersion = value || '')}
 						>
 							<SelectTrigger id="mc_version" class="h-9 w-full">
-								<span class="truncate">{formData.mcVersion || 'Select a version'}</span>
+								<span class="truncate">{formData.mcVersion || messages.selectAVersion}</span>
 							</SelectTrigger>
 							<SelectContent>
 								{#if minecraftVersions}
@@ -656,7 +660,7 @@
 					</div>
 
 					<div id="panel-modLoader" class={ring('panel-modLoader')}>
-						{@render fieldLabel('modLoader', 'mod_loader', 'Mod loader', !stopped)}
+						{@render fieldLabel('modLoader', 'mod_loader', messages.modLoader, !stopped)}
 						<Select
 							type="single"
 							disabled={loadingOptions || !stopped}
@@ -680,7 +684,7 @@
 					</div>
 
 					<div id="panel-maxPlayers" class={ring('panel-maxPlayers')}>
-						{@render fieldLabel('maxPlayers', 'max_players', 'Max players')}
+						{@render fieldLabel('maxPlayers', 'max_players', messages.maxPlayers)}
 						<Input
 							id="max_players"
 							type="number"
@@ -708,7 +712,7 @@
 
 			<div class="grid items-start gap-7 lg:grid-cols-5 lg:gap-4">
 				<section id="general" class="scroll-mt-4 lg:col-span-3">
-					<h3 class="mb-2 text-sm font-medium">Identity</h3>
+					<h3 class="mb-2 text-sm font-medium">{messages.identity}</h3>
 					<div class="flex flex-col gap-5 rounded-xl border bg-card p-4 sm:flex-row">
 						<div class="flex shrink-0 flex-col items-center gap-1.5">
 							<button
@@ -716,7 +720,7 @@
 								class="group relative shrink-0 rounded-xl outline-offset-2"
 								onclick={() => iconInput?.click()}
 								disabled={iconUploading}
-								title="Change server icon"
+								title={messages.changeServerIcon}
 							>
 								<ServerAvatar
 									name={formData.name || server.name}
@@ -735,7 +739,7 @@
 									{/if}
 								</span>
 							</button>
-							<span class="text-[11px] text-muted-foreground">Server icon</span>
+							<span class="text-[11px] text-muted-foreground">{messages.serverIcon}</span>
 						</div>
 						<input
 							bind:this={iconInput}
@@ -746,15 +750,20 @@
 						/>
 						<div class="grid min-w-0 flex-1 content-start gap-4">
 							<div id="panel-name" class={ring('panel-name')}>
-								{@render fieldLabel('name', 'name', 'Server name')}
-								<Input id="name" bind:value={formData.name} placeholder="Server name" class="h-9" />
+								{@render fieldLabel('name', 'name', messages.serverName)}
+								<Input
+									id="name"
+									bind:value={formData.name}
+									placeholder={messages.serverName}
+									class="h-9"
+								/>
 							</div>
 							<div id="panel-description" class={ring('panel-description')}>
-								{@render fieldLabel('description', 'description', 'Description')}
+								{@render fieldLabel('description', 'description', messages.description)}
 								<Input
 									id="description"
 									bind:value={formData.description}
-									placeholder="Add a description"
+									placeholder={messages.addADescription}
 									class="h-9"
 								/>
 							</div>
@@ -763,12 +772,12 @@
 				</section>
 
 				<section class="scroll-mt-4 lg:col-span-2">
-					<h3 class="mb-2 text-sm font-medium">Runtime image</h3>
+					<h3 class="mb-2 text-sm font-medium">{messages.runtimeImage}</h3>
 					<div
 						id="panel-dockerImage"
 						class="rounded-xl border bg-card p-4 {ring('panel-dockerImage')}"
 					>
-						{@render fieldLabel('dockerImage', 'docker_image', 'Java image', !stopped)}
+						{@render fieldLabel('dockerImage', 'docker_image', messages.javaImage, !stopped)}
 						<Select
 							type="single"
 							disabled={loadingOptions || !stopped}
@@ -776,7 +785,7 @@
 							onValueChange={(value: string | undefined) => (formData.dockerImage = value || '')}
 						>
 							<SelectTrigger id="docker_image" class="h-9 w-full">
-								<span class="truncate">{formData.dockerImage || 'Select an image'}</span>
+								<span class="truncate">{formData.dockerImage || messages.selectAnImage}</span>
 							</SelectTrigger>
 							<SelectContent>
 								{#each getUniqueDockerImages(dockerImages?.images || []) as image (image.tag)}
@@ -786,12 +795,11 @@
 						</Select>
 						{#if server.javaVersion || server.runtimeDigest}
 							<p class="mt-1.5 font-mono text-[11px] text-muted-foreground/70">
-								{#if server.javaVersion}Java {server.javaVersion}{/if}
+								{#if server.javaVersion}{messages.javaVersionLabel(server.javaVersion)}{/if}
 								{#if server.javaVersion && server.runtimeDigest}·{/if}
-								{#if server.runtimeDigest}build {server.runtimeDigest
-										.split(':')
-										.pop()
-										?.slice(0, 12)}{/if}
+								{#if server.runtimeDigest}{messages.build(
+										server.runtimeDigest.split(':').pop()?.slice(0, 12)
+									)}{/if}
 							</p>
 						{/if}
 					</div>
@@ -799,10 +807,10 @@
 			</div>
 
 			<section id="network" class="scroll-mt-4">
-				<h3 class="mb-2 text-sm font-medium">Network</h3>
+				<h3 class="mb-2 text-sm font-medium">{messages.network}</h3>
 				<div class="grid gap-6 rounded-xl border bg-card p-4 lg:grid-cols-[240px_1fr]">
 					<div id="panel-port" class={ring('panel-port')}>
-						{@render fieldLabel('port', 'port', 'Port', proxied)}
+						{@render fieldLabel('port', 'port', messages.portLabel, proxied)}
 						<Input
 							id="port"
 							type="number"
@@ -814,7 +822,7 @@
 						/>
 						{#if proxied}
 							<p class="mt-1.5 text-[11px] text-muted-foreground">
-								Routed through the proxy. Manage it in the Network tab.
+								{messages.routedThroughTheProxyManageItInThe}
 							</p>
 						{/if}
 					</div>
@@ -826,15 +834,15 @@
 							proxyAvailable={proxied}
 							serverHosts={server.proxyHostnames}
 							allowAdd
-							title="Additional ports"
-							description="Extra ports for mods, plugins, or services like BlueMap, voice chat, or dynmap"
+							title={messages.additionalPorts}
+							description={messages.extraPortsForModsPluginsOrServicesLike}
 						/>
 					</div>
 				</div>
 			</section>
 
 			<section id="lifecycle" class="scroll-mt-4">
-				<h3 class="mb-2 text-sm font-medium">Startup</h3>
+				<h3 class="mb-2 text-sm font-medium">{messages.startup}</h3>
 				<div class="grid gap-4 sm:grid-cols-2">
 					<div
 						id="panel-autoStart"
@@ -844,15 +852,16 @@
 					>
 						<div class="min-w-0">
 							<div class="flex items-center gap-1.5">
-								<Label for="auto_start" class="text-sm font-medium">Auto start</Label>
+								<Label for="auto_start" class="text-sm font-medium">{messages.autoStart}</Label>
 								{#if fieldDirty('autoStart')}
-									<span class="size-1.5 rounded-full bg-status-busy" title="Unsaved change"></span>
+									<span class="size-1.5 rounded-full bg-status-busy" title={messages.unsavedChange}
+									></span>
 								{/if}
 							</div>
 							<p class="mt-0.5 text-xs text-muted-foreground">
 								{formData.detached
-									? 'Not available while detached'
-									: 'Start this server when DiscoPanel starts'}
+									? messages.notAvailableWhileDetached
+									: messages.startThisServerWhenDiscoPanelStarts}
 							</p>
 						</div>
 						<Switch
@@ -871,15 +880,16 @@
 					>
 						<div class="min-w-0">
 							<div class="flex items-center gap-1.5">
-								<Label for="detached" class="text-sm font-medium">Detached</Label>
+								<Label for="detached" class="text-sm font-medium">{messages.detached}</Label>
 								{#if fieldDirty('detached')}
-									<span class="size-1.5 rounded-full bg-status-busy" title="Unsaved change"></span>
+									<span class="size-1.5 rounded-full bg-status-busy" title={messages.unsavedChange}
+									></span>
 								{/if}
 							</div>
 							<p class="mt-0.5 text-xs text-muted-foreground">
 								{proxied
-									? 'Not available for proxied servers'
-									: 'Keep the container running when DiscoPanel stops'}
+									? messages.notAvailableForProxiedServers
+									: messages.keepTheContainerRunningWhenDiscoPanelStops}
 							</p>
 						</div>
 						<Switch
@@ -893,7 +903,7 @@
 			</section>
 
 			<section id="container" class="scroll-mt-4">
-				<h3 class="mb-2 text-sm font-medium">Advanced</h3>
+				<h3 class="mb-2 text-sm font-medium">{messages.advanced}</h3>
 				<div
 					id="panel-dockerOverrides"
 					class="rounded-xl border bg-card p-4 {ring('panel-dockerOverrides')}"
@@ -915,12 +925,12 @@
 			class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3"
 		>
 			<span class="text-sm font-medium">
-				{dirtyCount} unsaved {dirtyCount === 1 ? 'change' : 'changes'}
+				{messages.unsavedCount(dirtyCount)}
 			</span>
 			<div class="flex items-center gap-2">
 				<Button variant="outline" size="sm" onclick={reset} disabled={saving}>
 					<RotateCcw class="size-4" />
-					Discard
+					{messages.discard}
 				</Button>
 				<Button size="sm" onclick={save} disabled={saving} class="min-w-28">
 					{#if saving}
@@ -928,7 +938,7 @@
 					{:else}
 						<Save class="size-4" />
 					{/if}
-					Save changes
+					{messages.saveChanges}
 				</Button>
 			</div>
 		</div>

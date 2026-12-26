@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { activity, KIND_TONE, type ActivityEvent } from '$lib/stores/activity.svelte';
 	import { loadingStore } from '$lib/stores/loading.svelte';
 	import { TONE_BG } from '$lib/server-status';
@@ -31,11 +32,11 @@
 
 	function ago(at: number): string {
 		const s = Math.max(0, Math.round((now - at) / 1000));
-		if (s < 10) return 'now';
-		if (s < 60) return `${s}s`;
+		if (s < 10) return messages.justNowShort;
+		if (s < 60) return messages.secondsShort(s);
 		const m = Math.round(s / 60);
-		if (m < 60) return `${m}m`;
-		return `${Math.round(m / 60)}h`;
+		if (m < 60) return messages.minutesShort(m);
+		return messages.hoursShort(Math.round(m / 60));
 	}
 
 	function toneBg(event: ActivityEvent): string {
@@ -49,7 +50,7 @@
 	<Popover bind:open>
 		<PopoverTrigger
 			class="flex h-full w-full cursor-pointer items-center gap-3 px-3 text-left transition-colors hover:bg-accent/40"
-			aria-label="Recent activity"
+			aria-label={messages.recentActivity}
 		>
 			<Equalizer
 				size="sm"
@@ -89,7 +90,7 @@
 				{#if unseen > 0}
 					<span class="size-2 animate-pulse rounded-full bg-status-danger"></span>
 				{/if}
-				<span class="hidden sm:inline">Recent</span>
+				<span class="hidden sm:inline">{messages.recent}</span>
 				<ChevronUp class="size-3" />
 			</span>
 		</PopoverTrigger>
@@ -100,14 +101,14 @@
 			class="z-60 w-96 max-w-[calc(100vw-1rem)] p-2"
 		>
 			<div class="mb-1 flex items-center justify-between pl-1">
-				<span class="text-xs font-medium">Recent activity</span>
+				<span class="text-xs font-medium">{messages.recentActivity}</span>
 				<Button
 					variant="ghost"
 					size="sm"
 					class="h-6 px-2 text-xs text-muted-foreground"
 					onclick={() => activity.clear()}
 				>
-					Clear
+					{messages.clear}
 				</Button>
 			</div>
 			<CardStack
@@ -145,7 +146,7 @@
 				{/snippet}
 				{#snippet empty()}
 					<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
-						Nothing yet
+						{messages.nothingYet}
 					</div>
 				{/snippet}
 			</CardStack>

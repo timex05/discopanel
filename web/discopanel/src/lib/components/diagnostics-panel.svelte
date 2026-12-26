@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { Button } from '$lib/components/ui/button';
@@ -88,12 +89,11 @@
 	let problemCount = $derived(report ? report.warnCount + report.failCount : 0);
 
 	let headline = $derived.by(() => {
-		if (!report) return 'No diagnostics yet';
+		if (!report) return messages.noDiagnosticsYet;
 		if (report.failCount > 0)
-			return `${report.failCount} failed, ${report.warnCount} ${report.warnCount === 1 ? 'warning' : 'warnings'}`;
-		if (report.warnCount > 0)
-			return `${report.warnCount} ${report.warnCount === 1 ? 'warning' : 'warnings'}, nothing failed`;
-		return 'Everything checks out';
+			return messages.diagnosticsFailures(report.failCount, report.warnCount);
+		if (report.warnCount > 0) return messages.diagnosticsWarnings(report.warnCount);
+		return messages.everythingChecksOut;
 	});
 
 	let headlineTone = $derived<StatusTone>(
@@ -142,8 +142,8 @@
 				announceManualRun();
 			}
 		} catch (error) {
-			const message = rpcErrorMessage(error, 'Unknown error occurred');
-			notify.error('Diagnostics request failed', { description: message });
+			const message = rpcErrorMessage(error, messages.unknownErrorOccurred);
+			notify.error(messages.diagnosticsRequestFailed, { description: message });
 		}
 	}
 
@@ -161,10 +161,10 @@
 
 	function notifyReport(result: DiagnosticReport) {
 		const problems = result.failCount + result.warnCount;
-		if (problems === 0) notify.success('Diagnostics passed');
+		if (problems === 0) notify.success(messages.diagnosticsPassed);
 		else
-			notify.warning(`Diagnostics found ${problems} ${problems === 1 ? 'issue' : 'issues'}`, {
-				description: 'Expand a check to see the fix'
+			notify.warning(messages.diagnosticsIssues(problems), {
+				description: messages.expandACheckToSeeTheFix
 			});
 	}
 
@@ -225,19 +225,19 @@
 				{/if}
 			</div>
 			<div class="min-w-0">
-				<h3 class="text-sm font-semibold">Diagnostics</h3>
+				<h3 class="text-sm font-semibold">{messages.diagnostics}</h3>
 				<p class="mt-0.5 truncate text-xs text-muted-foreground">
 					{#if running}
-						Running checks, this takes up to a minute
+						{messages.runningChecksThisTakesUpToAMinute}
 					{:else if report}
 						{headline}
 						<span class="text-muted-foreground/70">
-							· {report.trigger} run {formatRelative(report.finishedAt)}
+							{messages.run({ trigger: report.trigger, value2: formatRelative(report.finishedAt) })}
 						</span>
 					{:else if loading}
-						Loading
+						{messages.loading}
 					{:else}
-						Checks run at startup and whenever a bundle is generated
+						{messages.checksRunAtStartupAndWheneverABundle}
 					{/if}
 				</p>
 			</div>
@@ -255,16 +255,16 @@
 					onclick={() => (problemsOnly = !problemsOnly)}
 					disabled={problemCount === 0}
 				>
-					Problems only
+					{messages.problemsOnly}
 				</button>
 			{/if}
 			<Button size="sm" variant="outline" onclick={run} disabled={running}>
 				{#if running}
 					<Loader2 class="size-4 animate-spin" />
-					Running
+					{messages.runningLabel}
 				{:else}
 					<RefreshCw class="size-4" />
-					Run diagnostics
+					{messages.runDiagnostics}
 				{/if}
 			</Button>
 		</div>
@@ -272,7 +272,7 @@
 
 	{#if report}
 		<div class="grid grid-cols-2 gap-px border-b bg-border sm:grid-cols-5">
-			{#each [['Passed', report.passCount, 'ok'], ['Info', report.infoCount, 'sleep'], ['Warnings', report.warnCount, 'warn'], ['Failed', report.failCount, 'danger'], ['Skipped', report.skipCount, 'idle']] as [label, count, tone] (label)}
+			{#each [[messages.passed, report.passCount, 'ok'], [messages.info, report.infoCount, 'sleep'], [messages.warnings, report.warnCount, 'warn'], [messages.failed, report.failCount, 'danger'], [messages.skipped, report.skipCount, 'idle']] as [label, count, tone] (label)}
 				<div class="flex items-center gap-2 bg-card px-4 py-2.5">
 					<span class={cn('size-2 rounded-full', TONE_BG[tone as StatusTone])}></span>
 					<span class="tabular text-sm font-semibold">{count}</span>
@@ -282,7 +282,9 @@
 		</div>
 
 		{#if groups.length === 0}
-			<p class="px-4 py-6 text-center text-sm text-muted-foreground">No warnings or failures</p>
+			<p class="px-4 py-6 text-center text-sm text-muted-foreground">
+				{messages.noWarningsOrFailures}
+			</p>
 		{/if}
 
 		{#each groups as group (group.category)}
@@ -291,7 +293,7 @@
 					<span class="stat-label">{group.label}</span>
 					{#if group.problems > 0}
 						<span class={cn('text-xs', TONE_TEXT[headlineTone])}>
-							{group.problems} to review
+							{messages.toReview(group.problems)}
 						</span>
 					{/if}
 				</div>
@@ -353,7 +355,7 @@
 													rel="noopener noreferrer"
 													class="ml-1 inline-flex items-center gap-1 text-primary hover:underline"
 												>
-													Docs
+													{messages.docs}
 													<ExternalLink class="size-3" />
 												</a>
 											{/if}
@@ -373,7 +375,7 @@
 										class="max-h-64 overflow-auto rounded-md border bg-background/60 p-3 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap text-muted-foreground">{check.detail}</pre>
 								{/if}
 								<p class="text-[10px] text-muted-foreground/60">
-									took {Number(check.durationMs)}ms
+									{messages.tookMs(Number(check.durationMs))}
 								</p>
 							</div>
 						{/if}
@@ -384,12 +386,11 @@
 	{:else if loading}
 		<div class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
 			<Loader2 class="size-4 animate-spin" />
-			Loading diagnostics
+			{messages.loadingDiagnostics}
 		</div>
 	{:else}
 		<div class="px-4 py-8 text-center text-sm text-muted-foreground">
-			No report yet. Run diagnostics to check DNS, ports, permissions, Docker, and upstream
-			services.
+			{messages.noReportYetRunDiagnosticsToCheckDNS}
 		</div>
 	{/if}
 </section>

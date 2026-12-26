@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages, locale } from '$lib/i18n';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { formatBytes } from '$lib/utils';
@@ -66,7 +67,7 @@
 			notify.success(res.message);
 			await loadBackups();
 		} catch (e) {
-			notify.error(e instanceof Error ? e.message : 'Restore failed');
+			notify.error(e instanceof Error ? e.message : messages.restoreFailed);
 		} finally {
 			restoring = false;
 			restoreOpen = false;
@@ -76,7 +77,7 @@
 
 	function formatWhen(backup: Backup): string {
 		if (!backup.createdAt) return '';
-		return timestampDate(backup.createdAt).toLocaleString(undefined, {
+		return timestampDate(backup.createdAt).toLocaleString(locale, {
 			month: 'short',
 			day: 'numeric',
 			hour: '2-digit',
@@ -120,7 +121,7 @@
 		<div class="flex min-w-0 flex-1 items-center gap-2.5">
 			<Archive class="size-4 shrink-0 text-muted-foreground" />
 			<div class="flex flex-wrap items-center gap-2">
-				<h3 class="stat-label">World backups</h3>
+				<h3 class="stat-label">{messages.worldBackups}</h3>
 				{#if !loading && backups.length > 0}
 					<Badge variant="secondary" class="h-5 px-1.5 text-[10px] font-medium">
 						{backups.length}
@@ -128,11 +129,11 @@
 				{/if}
 			</div>
 			<span class="hidden truncate text-xs text-muted-foreground sm:inline">
-				· {serverStopped ? 'Restore rewinds the world' : 'Stop the server to restore'}
+				· {serverStopped ? messages.restoreRewindsTheWorld : messages.stopTheServerToRestore}
 			</span>
 		</div>
 		<div class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-			<span class="hidden sm:inline">{expanded ? 'Hide' : 'Show'}</span>
+			<span class="hidden sm:inline">{expanded ? messages.hide : messages.show}</span>
 			<ChevronDown
 				class="size-4 transition-transform duration-200 {expanded ? 'rotate-180' : ''}"
 			/>
@@ -142,13 +143,13 @@
 	{#if expanded}
 		<div class="border-t border-border/60 p-4 pt-3">
 			<p class="mb-3 text-xs text-muted-foreground sm:hidden">
-				{serverStopped ? 'Restore rewinds the world' : 'Stop the server to restore'}
+				{serverStopped ? messages.restoreRewindsTheWorld : messages.stopTheServerToRestore}
 			</p>
 			{#if loading}
-				<p class="py-4 text-center text-xs text-muted-foreground">Loading...</p>
+				<p class="py-4 text-center text-xs text-muted-foreground">{messages.loadingLabel}</p>
 			{:else if backups.length === 0}
 				<p class="py-4 text-center text-xs text-muted-foreground">
-					No backups yet, add a backup task to create them
+					{messages.noBackupsYetAddABackupTaskTo}
 				</p>
 			{:else}
 				<div class="max-h-56 space-y-1 overflow-y-auto pr-1">
@@ -168,7 +169,7 @@
 								onclick={() => requestRestore(backup)}
 							>
 								<RotateCcw class="size-3" />
-								Restore
+								{messages.restore}
 							</Button>
 						</div>
 					{/each}
@@ -180,8 +181,8 @@
 
 <ConfirmDialog
 	bind:open={restoreOpen}
-	title="Restore {restoreTarget?.fileName ?? 'backup'}?"
-	description="The current world is snapshotted first, then replaced by this backup."
-	confirmLabel="Restore"
+	title={messages.restoreWithFileName(restoreTarget?.fileName ?? messages.backupFallbackLabel)}
+	description={messages.theCurrentWorldIsSnapshottedFirstThenReplaced}
+	confirmLabel={messages.restore}
 	onConfirm={confirmRestore}
 />

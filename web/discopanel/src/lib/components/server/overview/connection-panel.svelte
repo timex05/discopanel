@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 	import type { GetProxyStatusResponse } from '$lib/proto/discopanel/v1/proxy_pb';
@@ -33,14 +34,14 @@
 
 <div class="flex flex-col overflow-hidden rounded-xl border bg-card">
 	<div class="flex items-center justify-between px-5 pt-4">
-		<span class="stat-label">Connection</span>
+		<span class="stat-label">{messages.connection}</span>
 		{#if up && server.slpAvailable && Number(server.slpLatencyMs) > 0}
 			<span
 				class="flex items-center gap-1 text-xs text-muted-foreground"
-				title="Status ping latency"
+				title={messages.statusPingLatency}
 			>
 				<Radio class="size-3" />
-				{Number(server.slpLatencyMs)}ms
+				{messages.ms(Number(server.slpLatencyMs))}
 			</span>
 		{/if}
 	</div>
@@ -61,7 +62,7 @@
 		<div class="flex items-center justify-between">
 			<span class="stat-label flex items-center gap-1.5">
 				<Users class="size-3.5" />
-				Players
+				{messages.playersLabel}
 			</span>
 			{#if up}
 				<span class="tabular text-sm font-semibold">{server.playersOnline}/{maxPlayers}</span>
@@ -95,10 +96,10 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-xs text-muted-foreground">No players online right now</p>
+				<p class="text-xs text-muted-foreground">{messages.noPlayersOnlineRightNow}</p>
 			{/if}
 		{:else}
-			<p class="text-xs text-muted-foreground">Server offline</p>
+			<p class="text-xs text-muted-foreground">{messages.serverOffline}</p>
 		{/if}
 	</div>
 </div>

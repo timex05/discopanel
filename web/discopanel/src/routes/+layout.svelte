@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages, locale } from '$lib/i18n';
 	import '../app.css';
 	import { ModeWatcher, toggleMode, mode } from 'mode-watcher';
 	import { page } from '$app/state';
@@ -98,7 +99,7 @@
 
 	let systemRunning = $derived(systemModules.running);
 	let systemTitle = $derived(
-		`System modules running: ${systemRunning.map((m) => m.name).join(', ')}`
+		messages.systemModulesRunning(systemRunning.map((m) => m.name).join(', '))
 	);
 
 	let currentServerName = $derived.by(() => {
@@ -119,23 +120,24 @@
 	let crumb: { section: string; detail: string | null; sectionUrl: SectionUrl } = $derived.by(
 		() => {
 			const path = page.url.pathname;
-			if (path === '/') return { section: 'Home', detail: null, sectionUrl: '/' };
-			if (path === '/servers') return { section: 'Servers', detail: null, sectionUrl: '/servers' };
+			if (path === '/') return { section: messages.home, detail: null, sectionUrl: '/' };
+			if (path === '/servers')
+				return { section: messages.servers, detail: null, sectionUrl: '/servers' };
 			if (path === '/servers/new')
-				return { section: 'Servers', detail: 'New server', sectionUrl: '/servers' };
+				return { section: messages.servers, detail: messages.newServer, sectionUrl: '/servers' };
 			if (path.startsWith('/servers/'))
-				return { section: 'Servers', detail: currentServerName, sectionUrl: '/servers' };
+				return { section: messages.servers, detail: currentServerName, sectionUrl: '/servers' };
 			if (path.startsWith('/modpacks'))
-				return { section: 'Modpacks', detail: null, sectionUrl: '/modpacks' };
+				return { section: messages.modpacks, detail: null, sectionUrl: '/modpacks' };
 			if (path.startsWith('/modules'))
-				return { section: 'Modules', detail: null, sectionUrl: '/modules' };
+				return { section: messages.modules, detail: null, sectionUrl: '/modules' };
 			if (path.startsWith('/settings'))
-				return { section: 'Settings', detail: null, sectionUrl: '/settings' };
+				return { section: messages.settings, detail: null, sectionUrl: '/settings' };
 			if (path.startsWith('/profile'))
-				return { section: 'Profile', detail: null, sectionUrl: '/profile' };
+				return { section: messages.profile, detail: null, sectionUrl: '/profile' };
 			if (path.startsWith('/docs/api'))
-				return { section: 'API reference', detail: null, sectionUrl: '/docs/api' };
-			return { section: 'DiscoPanel', detail: null, sectionUrl: '/' };
+				return { section: messages.apiReference, detail: null, sectionUrl: '/docs/api' };
+			return { section: messages.discoPanel, detail: null, sectionUrl: '/' };
 		}
 	);
 
@@ -145,7 +147,7 @@
 	}
 
 	function getDisplayRole(u: User): string {
-		if (!u?.roles?.length) return 'No roles';
+		if (!u?.roles?.length) return messages.noRoles;
 		return u.roles[0];
 	}
 
@@ -238,6 +240,7 @@
 	});
 
 	onMount(() => {
+		document.documentElement.lang = locale;
 		if (isStandalonePwa()) networkStore.init();
 		bootstrap();
 		return () => stopPolling();
@@ -271,7 +274,7 @@
 </script>
 
 <svelte:head>
-	<title>DiscoPanel</title>
+	<title>{messages.discoPanel}</title>
 </svelte:head>
 
 <ModeWatcher />
@@ -296,7 +299,7 @@
 					<DiscoLogo class="size-6" />
 					<span
 						class="truncate font-mono text-base font-bold tracking-tight group-data-[collapsible=icon]:hidden"
-						>disco<span class="text-[#55aa55]">panel</span></span
+						>{messages.disco}<span class="text-[#55aa55]">{messages.panel}</span></span
 					>
 				</a>
 			</SidebarHeader>
@@ -306,11 +309,14 @@
 					<SidebarGroupContent>
 						<SidebarMenu>
 							<SidebarMenuItem>
-								<SidebarMenuButton isActive={page.url.pathname === '/'} tooltipContent="Home">
+								<SidebarMenuButton
+									isActive={page.url.pathname === '/'}
+									tooltipContent={messages.home}
+								>
 									{#snippet child({ props })}
 										<a href={resolvePath('/')} {...props}>
 											<House class="size-4" />
-											<span class="group-data-[collapsible=icon]:hidden">Home</span>
+											<span class="group-data-[collapsible=icon]:hidden">{messages.home}</span>
 										</a>
 									{/snippet}
 								</SidebarMenuButton>
@@ -318,12 +324,12 @@
 							<SidebarMenuItem>
 								<SidebarMenuButton
 									isActive={page.url.pathname.startsWith('/servers')}
-									tooltipContent="Servers"
+									tooltipContent={messages.servers}
 								>
 									{#snippet child({ props })}
 										<a href={resolvePath('/servers')} {...props}>
 											<Server class="size-4" />
-											<span class="group-data-[collapsible=icon]:hidden">Servers</span>
+											<span class="group-data-[collapsible=icon]:hidden">{messages.servers}</span>
 										</a>
 									{/snippet}
 								</SidebarMenuButton>
@@ -331,12 +337,12 @@
 							<SidebarMenuItem>
 								<SidebarMenuButton
 									isActive={page.url.pathname.startsWith('/modpacks')}
-									tooltipContent="Modpacks"
+									tooltipContent={messages.modpacks}
 								>
 									{#snippet child({ props })}
 										<a href={resolvePath('/modpacks')} {...props}>
 											<Package class="size-4" />
-											<span class="group-data-[collapsible=icon]:hidden">Modpacks</span>
+											<span class="group-data-[collapsible=icon]:hidden">{messages.modpacks}</span>
 										</a>
 									{/snippet}
 								</SidebarMenuButton>
@@ -345,12 +351,12 @@
 								<SidebarMenuItem>
 									<SidebarMenuButton
 										isActive={page.url.pathname.startsWith('/modules')}
-										tooltipContent="Modules"
+										tooltipContent={messages.modules}
 									>
 										{#snippet child({ props })}
 											<a href={resolvePath('/modules')} {...props}>
 												<Puzzle class="size-4" />
-												<span class="group-data-[collapsible=icon]:hidden">Modules</span>
+												<span class="group-data-[collapsible=icon]:hidden">{messages.modules}</span>
 												{#if systemRunning.length > 0}
 													<span
 														class="ml-auto flex items-center gap-1.5 group-data-[collapsible=icon]:hidden"
@@ -369,12 +375,13 @@
 								<SidebarMenuItem>
 									<SidebarMenuButton
 										isActive={page.url.pathname === '/settings'}
-										tooltipContent="Settings"
+										tooltipContent={messages.settings}
 									>
 										{#snippet child({ props })}
 											<a href={resolvePath('/settings')} {...props}>
 												<Settings class="size-4" />
-												<span class="group-data-[collapsible=icon]:hidden">Settings</span>
+												<span class="group-data-[collapsible=icon]:hidden">{messages.settings}</span
+												>
 											</a>
 										{/snippet}
 									</SidebarMenuButton>
@@ -387,7 +394,7 @@
 				{#if servers.length > 0}
 					<SidebarGroup>
 						<SidebarGroupLabel class="group-data-[collapsible=icon]:hidden">
-							Your servers
+							{messages.yourServers}
 						</SidebarGroupLabel>
 						<SidebarGroupContent>
 							<SidebarMenu>
@@ -454,23 +461,23 @@
 										<p class="text-xs leading-none text-muted-foreground">{user.email}</p>
 									{/if}
 									<p class="text-xs leading-none text-muted-foreground capitalize">
-										{user.roles?.length ? user.roles.join(', ') : 'No roles'}
+										{user.roles?.length ? user.roles.join(', ') : messages.noRoles}
 									</p>
 								</div>
 							</DropdownMenuLabel>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onclick={() => goto(resolvePath('/profile'))}>
 								<UserIcon class="mr-2 size-4" />
-								<span>Profile</span>
+								<span>{messages.profile}</span>
 							</DropdownMenuItem>
 							<DropdownMenuItem onclick={() => goto(resolvePath('/docs/api'))}>
 								<FileText class="mr-2 size-4" />
-								<span>API reference</span>
+								<span>{messages.apiReference}</span>
 							</DropdownMenuItem>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onclick={handleLogout}>
 								<LogOut class="mr-2 size-4" />
-								<span>Log out</span>
+								<span>{messages.logOut}</span>
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -481,7 +488,7 @@
 						onclick={() => goto(resolvePath('/login'))}
 					>
 						<LogIn class="size-4" />
-						<span class="group-data-[collapsible=icon]:hidden">Log in</span>
+						<span class="group-data-[collapsible=icon]:hidden">{messages.logIn}</span>
 					</Button>
 				{:else}
 					<Button
@@ -490,7 +497,7 @@
 						onclick={() => goto(resolvePath('/docs/api'))}
 					>
 						<FileText class="size-4" />
-						<span>API reference</span>
+						<span>{messages.apiReference}</span>
 					</Button>
 				{/if}
 				{#if versionStatus?.hubNotice}
@@ -531,7 +538,10 @@
 									</a>
 								</Tooltip.Trigger>
 								<Tooltip.Content>
-									Update available: {versionStatus.latestVersion} (running {versionStatus.currentVersion})
+									{messages.updateAvailableRunning({
+										latestVersion: versionStatus.latestVersion,
+										currentVersion: versionStatus.currentVersion
+									})}
 								</Tooltip.Content>
 							</Tooltip.Root>
 						{/if}
@@ -543,7 +553,7 @@
 							target="_blank"
 							rel="noopener noreferrer"
 							class="hidden size-7 items-center justify-center group-data-[collapsible=icon]:flex"
-							title="Update available: {versionStatus.latestVersion}"
+							title={messages.updateAvailableWithLatestVersion(versionStatus.latestVersion)}
 						>
 							<span class="size-2 animate-pulse rounded-full bg-status-warn"></span>
 						</a>
@@ -553,7 +563,7 @@
 						size="icon"
 						class="size-7 text-muted-foreground"
 						onclick={toggleMode}
-						title="Toggle theme"
+						title={messages.toggleTheme}
 					>
 						{#if mode.current === 'light'}
 							<Moon class="size-4" />
@@ -580,7 +590,7 @@
 						>
 							<DiscoLogo class="size-5" />
 							<span class="font-mono text-base font-bold tracking-tight"
-								>disco<span class="text-[#55aa55]">panel</span></span
+								>{messages.disco}<span class="text-[#55aa55]">{messages.panel}</span></span
 							>
 						</a>
 					</div>
@@ -613,7 +623,7 @@
 							size="icon"
 							class="size-8 shrink-0 text-muted-foreground sm:hidden"
 							onclick={() => (paletteOpen = true)}
-							title="Search"
+							title={messages.search}
 						>
 							<Search class="size-3.5" />
 						</Button>
@@ -625,11 +635,11 @@
 							onclick={() => (paletteOpen = true)}
 						>
 							<Search class="size-3.5 shrink-0" />
-							<span class="truncate">Search</span>
+							<span class="truncate">{messages.search}</span>
 							<kbd
 								class="pointer-events-none ml-auto hidden rounded border bg-muted px-1.5 font-mono text-[10px] font-medium lg:inline-block"
 							>
-								⌘K
+								{messages.k}
 							</kbd>
 						</Button>
 
@@ -639,7 +649,7 @@
 							class="size-8 shrink-0 text-muted-foreground"
 							onclick={refresh}
 							disabled={refreshing}
-							title="Refresh"
+							title={messages.refresh}
 						>
 							<RefreshCcw class="size-4 {refreshing ? 'animate-spin' : ''}" />
 						</Button>
@@ -665,10 +675,10 @@
 			<WifiOff class="size-8 animate-pulse" />
 		</div>
 		<h2 class="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-			No Server Connection
+			{messages.noServerConnection}
 		</h2>
 		<p class="mt-2 max-w-sm text-sm text-muted-foreground">
-			Connection to the DiscoPanel server was lost. Please check your network or server status.
+			{messages.connectionToTheDiscoPanelServerWasLostPlease}
 		</p>
 		<div class="mt-6 flex flex-col gap-2 sm:flex-row">
 			<Button
@@ -679,7 +689,7 @@
 				onclick={() => networkStore.checkConnection()}
 			>
 				<RefreshCcw class="size-4 {$networkStore.checking ? 'animate-spin' : ''}" />
-				<span>{$networkStore.checking ? 'Checking connection...' : 'Try again'}</span>
+				<span>{$networkStore.checking ? messages.checkingConnection : messages.tryAgain}</span>
 			</Button>
 		</div>
 	</div>

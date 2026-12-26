@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { resolve } from '$app/paths';
 	import type { Module, Server } from '$lib/proto/discopanel/v1/storage_pb';
 	import { Button } from '$lib/components/ui/button';
@@ -36,7 +37,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<InspectorHeader title={name} subtitle={server ? 'Server' : 'Module'} {onBack}>
+	<InspectorHeader title={name} subtitle={server ? messages.serverLabel : messages.module} {onBack}>
 		{#snippet icon()}
 			{#if server}
 				<ServerAvatar name={server.name} favicon={server.favicon} size="sm" />
@@ -49,19 +50,19 @@
 	<div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
 		{#if server}
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-sm text-muted-foreground">Status</span>
+				<span class="text-sm text-muted-foreground">{messages.status}</span>
 				<StatusBadge status={server.status} />
 			</div>
 			{#if addresses.length > 0}
 				<div>
-					<span class="stat-label">Player address</span>
+					<span class="stat-label">{messages.playerAddress}</span>
 					<div class="mt-1.5 space-y-1.5">
 						{#each addresses as address (address)}
 							<div
 								class="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3"
 							>
 								<p class="truncate font-mono text-sm" title={address}>{address}</p>
-								<CopyButton text={address} label="Copy address" />
+								<CopyButton text={address} label={messages.copyAddress} />
 							</div>
 						{/each}
 					</div>
@@ -71,19 +72,19 @@
 
 		{#if module}
 			<div class="flex items-center justify-between gap-3 text-sm">
-				<span class="text-muted-foreground">Ports</span>
+				<span class="text-muted-foreground">{messages.ports}</span>
 				<span class="font-mono text-xs">
 					{module.ports
 						.filter((p) => p.hostPort > 0)
 						.map((p) => `${p.name} :${p.hostPort}`)
-						.join(' · ') || 'none'}
+						.join(' · ') || messages.noneLowercase}
 				</span>
 			</div>
 		{/if}
 
 		{#if extraPorts.length > 0}
 			<div>
-				<span class="stat-label">Exposed ports</span>
+				<span class="stat-label">{messages.exposedPorts}</span>
 				<div class="mt-1.5 divide-y rounded-lg border">
 					{#each extraPorts as ep (ep.port + ep.label)}
 						<div class="flex items-center justify-between gap-3 px-3 py-2 text-xs">
@@ -99,7 +100,7 @@
 	{#if server}
 		<div class="border-t bg-muted/20 px-4 py-3">
 			<Button variant="outline" size="sm" href={resolve(`/servers/${server.id}`)}>
-				Open server
+				{messages.openServer}
 				<ArrowUpRight class="size-3.5" />
 			</Button>
 		</div>

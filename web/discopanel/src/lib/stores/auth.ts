@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { writable, derived, get } from 'svelte/store';
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
@@ -228,7 +229,7 @@ function createAuthStore() {
 				const response = await rpcClient.auth.changePassword(request);
 				return response;
 			} catch (error) {
-				throw new Error(rpcErrorMessage(error, 'Failed to change password'));
+				throw new Error(rpcErrorMessage(error, messages.failedToChangePassword));
 			}
 		},
 

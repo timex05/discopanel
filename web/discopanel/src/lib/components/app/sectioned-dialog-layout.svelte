@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+	import { messages } from '$lib/i18n';
 	import type { Component, Snippet } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { cn, centerInRail } from '$lib/utils';
@@ -56,7 +57,7 @@
 			</div>
 			<Button variant="ghost" size="icon" class="mr-2 size-8 shrink-0" onclick={onclose}>
 				<X class="size-4" />
-				<span class="sr-only">Close</span>
+				<span class="sr-only">{messages.close}</span>
 			</Button>
 		</div>
 		<div class="hidden md:block">
@@ -101,7 +102,7 @@
 			</div>
 			<Button variant="ghost" size="icon" class="size-8 shrink-0" onclick={onclose}>
 				<X class="size-4" />
-				<span class="sr-only">Close</span>
+				<span class="sr-only">{messages.close}</span>
 			</Button>
 		</div>
 

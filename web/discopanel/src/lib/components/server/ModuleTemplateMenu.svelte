@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import DynamicIcon from '$lib/components/ui/DynamicIcon.svelte';
@@ -47,7 +48,7 @@
 			class="h-8"
 			onclick={() => (selectedCategory = null)}
 		>
-			All
+			{messages.all}
 		</Button>
 		{#each categories as cat (cat)}
 			<Button
@@ -65,8 +66,8 @@
 {#if !templates || templates.length === 0}
 	<EmptyState
 		icon={Package}
-		title="No templates available"
-		description="Create a custom template to get started with your module configuration"
+		title={messages.noTemplatesAvailable}
+		description={messages.createACustomTemplateToGetStartedWith}
 	/>
 {:else}
 	<div class="space-y-2">
@@ -79,12 +80,12 @@
 					class="absolute inset-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
 					onclick={() => onSelect(template)}
 				>
-					<span class="sr-only">Select {template.name}</span>
+					<span class="sr-only">{messages.selectNamed(template.name)}</span>
 				</button>
 				<div
 					class="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground"
 				>
-					<DynamicIcon name={template.icon} class="size-5" fallback="Package" />
+					<DynamicIcon name={template.icon} class="size-5" fallback={messages.package} />
 				</div>
 				<div class="min-w-0 flex-1">
 					<div class="flex flex-wrap items-center gap-2">
@@ -94,7 +95,7 @@
 						{/if}
 					</div>
 					<p class="mt-0.5 line-clamp-2 text-sm text-muted-foreground">
-						{template.description || 'No description provided'}
+						{template.description || messages.noDescriptionProvided}
 					</p>
 				</div>
 				<div class="relative flex shrink-0 items-center gap-1">
@@ -109,7 +110,7 @@
 							}}
 						>
 							<Trash2 class="size-4" />
-							<span class="sr-only">Delete {template.name}</span>
+							<span class="sr-only">{messages.deleteItem(template.name)}</span>
 						</Button>
 					{/if}
 					<ChevronRight

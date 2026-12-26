@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { resolve } from '$app/paths';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import {
@@ -56,7 +57,7 @@
 	let trustedProxies = $state<string[]>([]);
 	let trustedProxiesError = $derived(
 		ingressProxyProtocol && trustedProxies.length === 0
-			? 'At least one trusted proxy IP or CIDR is required'
+			? messages.atLeastOneTrustedProxyIPOrCIDR
 			: ''
 	);
 
@@ -143,18 +144,18 @@
 	function validatePort(p: number): boolean {
 		portError = '';
 		if (!p || p < 1 || p > 65535) {
-			portError = 'Port must be between 1 and 65535';
+			portError = messages.portMustBeBetween1And65535;
 			return false;
 		}
 		const clash = listeners.find(
 			(lwc) => lwc.listener?.port === p && lwc.listener?.id !== editing?.id
 		);
 		if (clash) {
-			portError = `Port ${p} is already used by "${clash.listener?.name}"`;
+			portError = messages.portIsAlreadyUsedBy({ p, value2: clash.listener?.name });
 			return false;
 		}
 		if (!editing && usedPorts.includes(p)) {
-			portError = `Port ${p} is already reserved`;
+			portError = messages.reservedPort(p);
 			return false;
 		}
 		return true;
@@ -218,7 +219,7 @@
 					ingressProxyProtocol,
 					trustedProxies
 				});
-				notify.success(`Listener "${name}" updated`);
+				notify.success(messages.listenerUpdated(name));
 			} else {
 				await rpcClient.proxy.createProxyListener({
 					port,
@@ -229,11 +230,11 @@
 					ingressProxyProtocol,
 					trustedProxies
 				});
-				notify.success(`Listener "${name}" created`);
+				notify.success(messages.listenerCreated(name));
 			}
 			await onDone();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to save listener');
+			notify.error(error instanceof Error ? error.message : messages.failedToSaveListener);
 		} finally {
 			saving = false;
 		}
@@ -241,12 +242,12 @@
 
 	function submit() {
 		if (!name.trim()) {
-			notify.error('Listener name is required');
+			notify.error(messages.listenerNameIsRequired);
 			return;
 		}
 		if (!editing && !validatePort(port)) return;
 		if (ingressProxyProtocol && trustedProxies.length === 0) {
-			notify.error('At least one trusted proxy IP or CIDR is required');
+			notify.error(messages.atLeastOneTrustedProxyIPOrCIDR);
 			return;
 		}
 		doSubmit();
@@ -257,20 +258,20 @@
 		const label = editing.name;
 		try {
 			await rpcClient.proxy.deleteProxyListener({ id: editing.id });
-			notify.success(`Listener "${label}" deleted`);
+			notify.success(messages.listenerDeleted(label));
 			await onDone();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete listener');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteListener);
 		}
 	}
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
 	<InspectorHeader
-		title={editing ? editing.name : 'New listener'}
+		title={editing ? editing.name : messages.newListener}
 		subtitle={editing
-			? `Port ${editing.port} · ${workloadCount} ${workloadCount === 1 ? 'workload' : 'workloads'}`
-			: 'Open a new port for player connections'}
+			? messages.listenerSummary(editing.port, workloadCount)
+			: messages.openANewPortForPlayerConnections}
 		{onBack}
 	>
 		{#snippet icon()}
@@ -278,11 +279,11 @@
 		{/snippet}
 		{#snippet tag()}
 			{#if isPanel}
-				<span class="shrink-0 text-[11px] text-muted-foreground">panel</span>
+				<span class="shrink-0 text-[11px] text-muted-foreground">{messages.panel}</span>
 			{:else if editing?.autoCreated}
 				<span class="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
 					<Zap class="size-2.5" />
-					auto
+					{messages.auto}
 				</span>
 			{/if}
 		{/snippet}
@@ -291,17 +292,17 @@
 	<div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
 		{#if isPanel}
 			<p class="text-xs text-muted-foreground">
-				Carries the DiscoPanel web UI, always on and undeletable
+				{messages.carriesTheDiscoPanelWebUIAlwaysOnAnd}
 			</p>
 		{:else if editing?.autoCreated}
 			<p class="text-xs text-muted-foreground">
-				Opened automatically for routed ports, retires when unused
+				{messages.openedAutomaticallyForRoutedPortsRetiresWhenUnused}
 			</p>
 		{/if}
 
 		{#if editing && serviceRows.length > 0}
 			<div>
-				<span class="stat-label">Routing table</span>
+				<span class="stat-label">{messages.routingTable}</span>
 				<div class="mt-1.5 divide-y rounded-lg border">
 					{#each serviceRows as row (row.key)}
 						<div class="space-y-1.5 px-3 py-2.5">
@@ -326,11 +327,11 @@
 									class="size-2 shrink-0 rounded-full {row.live
 										? 'bg-status-ok'
 										: 'bg-status-idle'}"
-									title={row.live ? 'Serving' : 'Not serving'}
+									title={row.live ? messages.serving : messages.notServing}
 								></span>
 							</div>
 							{#if row.relay}
-								<p class="text-xs text-muted-foreground">Relays all unmatched traffic</p>
+								<p class="text-xs text-muted-foreground">{messages.relaysAllUnmatchedTraffic}</p>
 							{:else if row.hostnames.length > 0}
 								<p
 									class="truncate font-mono text-xs text-muted-foreground"
@@ -348,11 +349,11 @@
 		{#if !isPanel}
 			<div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
 				<div class="space-y-2">
-					<Label for="listener-name">Name</Label>
+					<Label for="listener-name">{messages.name}</Label>
 					<Input id="listener-name" bind:value={name} placeholder="e.g. Main, Events" />
 				</div>
 				<div class="space-y-2">
-					<Label for="listener-port">Port</Label>
+					<Label for="listener-port">{messages.portLabel}</Label>
 					<Input
 						id="listener-port"
 						type="number"
@@ -366,31 +367,37 @@
 			{#if portError}
 				<p class="text-xs text-destructive">{portError}</p>
 			{:else if editing}
-				<p class="text-xs text-muted-foreground">Listener ports cannot change after creation</p>
+				<p class="text-xs text-muted-foreground">
+					{messages.listenerPortsCannotChangeAfterCreation}
+				</p>
 			{/if}
 
 			<div class="space-y-2">
-				<Label for="listener-description">Description</Label>
-				<Input id="listener-description" bind:value={description} placeholder="Optional" />
+				<Label for="listener-description">{messages.description}</Label>
+				<Input
+					id="listener-description"
+					bind:value={description}
+					placeholder={messages.optionalLabel}
+				/>
 			</div>
 
 			<div class="space-y-3 rounded-lg border px-3.5 py-3">
 				<label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
 					<span>
-						Enabled
+						{messages.enabled}
 						<span class="block text-xs font-normal text-muted-foreground">
-							Accept connections on this port
+							{messages.acceptConnectionsOnThisPort}
 						</span>
 					</span>
 					<Switch checked={enabled} onCheckedChange={(v) => (enabled = v)} />
 				</label>
 				<label class="flex cursor-pointer items-center justify-between gap-3 border-t pt-3 text-sm">
 					<span>
-						Default listener
+						{messages.defaultListener}
 						<span class="block text-xs font-normal text-muted-foreground">
 							{defaultLocked
-								? 'Make another listener the default first'
-								: 'New proxied servers use this port'}
+								? messages.makeAnotherListenerTheDefaultFirst
+								: messages.newProxiedServersUseThisPort}
 						</span>
 					</span>
 					<Switch
@@ -404,9 +411,9 @@
 					id="use-ingress-proxy"
 				>
 					<span>
-						PROXY protocol (v1/v2) ingress
+						{messages.proxyProtocolV1V2Ingress}
 						<span class="block text-xs font-normal text-muted-foreground">
-							Expect and parse PROXY headers from upstream edge proxies
+							{messages.expectAndParsePROXYHeadersFromUpstreamEdge}
 						</span>
 					</span>
 					<Switch
@@ -418,21 +425,19 @@
 
 			{#if ingressProxyProtocol}
 				<div class="space-y-2">
-					<Label for="trusted-proxies">Trusted upstream proxies (IPs or CIDRs)</Label>
+					<Label for="trusted-proxies">{messages.trustedUpstreamProxiesIPsOrCIDRs}</Label>
 					<ListInput
 						inputId="trusted-proxies"
 						bind:items={trustedProxies}
 						placeholder="e.g. 172.19.0.2, 10.0.0.0/8"
 						disabled={saving}
 						error={trustedProxiesError}
-						emptyText="At least one trusted proxy IP or CIDR is required"
-						removeTitle="Remove trusted proxy"
-						validate={(cidr) =>
-							validCIDR(cidr) ? undefined : `${cidr} is not a valid IP or CIDR network`}
+						emptyText={messages.atLeastOneTrustedProxyIPOrCIDR}
+						removeTitle={messages.removeTrustedProxy}
+						validate={(cidr) => (validCIDR(cidr) ? undefined : messages.invalidCidr(cidr))}
 					/>
 					<p class="text-xs text-muted-foreground">
-						IPs or CIDRs allowed to send PROXY headers. Required when PROXY protocol is enabled;
-						untrusted peers bypass PROXY header parsing.
+						{messages.iPsOrCIDRsAllowedToSendPROXYHeaders}
 					</p>
 				</div>
 			{/if}
@@ -446,12 +451,11 @@
 						onclick={() => (deleteOpen = true)}
 					>
 						<Trash2 class="size-4" />
-						Delete listener
+						{messages.deleteListener}
 					</Button>
 					{#if workloadCount > 0}
 						<p class="mt-2 text-xs text-muted-foreground">
-							{workloadCount}
-							{workloadCount === 1 ? 'workload rides' : 'workloads ride'} this listener
+							{messages.workloadCount(workloadCount)}
 						</p>
 					{/if}
 				</div>
@@ -473,7 +477,7 @@
 				{:else}
 					<Plus class="size-4" />
 				{/if}
-				{editing ? 'Save changes' : 'Add listener'}
+				{editing ? messages.saveChanges : messages.addListener}
 			</Button>
 		</div>
 	{/if}
@@ -481,9 +485,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete listener {editing?.name ?? ''}?"
-	description="The proxy will stop accepting connections on port {editing?.port ?? ''}."
-	confirmLabel="Delete listener"
+	title={messages.deleteListenerWithName(editing?.name ?? '')}
+	description={messages.theProxyWillStopAcceptingConnectionsWithPort(editing?.port ?? '')}
+	confirmLabel={messages.deleteListener}
 	destructive
 	onConfirm={confirmDelete}
 />

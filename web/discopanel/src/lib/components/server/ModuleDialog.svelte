@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { untrack } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -177,44 +178,44 @@
 
 	let navItems = $derived.by(() => {
 		const items: { id: ConfigSection; label: string; icon: typeof Settings }[] = [
-			{ id: 'general', label: 'General', icon: Settings }
+			{ id: 'general', label: messages.general, icon: Settings }
 		];
 		if (configFields.length > 0) {
-			items.push({ id: 'configuration', label: 'Configuration', icon: SlidersHorizontal });
+			items.push({ id: 'configuration', label: messages.configuration, icon: SlidersHorizontal });
 		}
 		items.push(
-			{ id: 'ports', label: 'Ports', icon: Network },
-			{ id: 'environment', label: 'Environment', icon: Variable },
-			{ id: 'volumes', label: 'Volumes', icon: HardDrive },
-			{ id: 'advanced', label: 'Advanced', icon: Wrench }
+			{ id: 'ports', label: messages.ports, icon: Network },
+			{ id: 'environment', label: messages.environment, icon: Variable },
+			{ id: 'volumes', label: messages.volumes, icon: HardDrive },
+			{ id: 'advanced', label: messages.advanced, icon: Wrench }
 		);
 		return items;
 	});
 
 	const sectionHeaders: Record<ConfigSection, { title: string; desc: string }> = {
 		general: {
-			title: 'General settings',
-			desc: 'Configure basic module settings and lifecycle behavior'
+			title: messages.generalSettings,
+			desc: messages.configureBasicModuleSettingsAndLifecycleBehavior
 		},
 		configuration: {
-			title: 'Configuration',
-			desc: 'Settings this module needs to run'
+			title: messages.configuration,
+			desc: messages.settingsThisModuleNeedsToRun
 		},
 		ports: {
-			title: 'Port configuration',
-			desc: 'Define network ports for container communication'
+			title: messages.portConfiguration,
+			desc: messages.defineNetworkPortsForContainerCommunication
 		},
 		environment: {
-			title: 'Environment variables',
-			desc: 'Set environment variables for the container'
+			title: messages.environmentVariables,
+			desc: messages.setEnvironmentVariablesForTheContainer
 		},
 		volumes: {
-			title: 'Volume mounts',
-			desc: 'Mount host directories into the container'
+			title: messages.volumeMounts,
+			desc: messages.mountHostDirectoriesIntoTheContainer
 		},
 		advanced: {
-			title: 'Advanced settings',
-			desc: 'Dependencies, health checks, hooks, and metadata'
+			title: messages.advancedSettings,
+			desc: messages.dependenciesHealthChecksHooksAndMetadata
 		}
 	};
 
@@ -230,7 +231,7 @@
 	function selectOptionLabel(field: ModuleConfigField, value: string | undefined): string {
 		const opt = field.options.find((o) => o.value === (value ?? ''));
 		if (opt) return opt.label || opt.value;
-		return value || 'Select...';
+		return value || messages.select;
 	}
 
 	function seedConfigValues(fields: ModuleConfigField[], overrides: { [key: string]: string }) {
@@ -343,10 +344,10 @@
 		if (!template) return;
 		try {
 			await rpcClient.module.deleteModuleTemplate({ id: template.id });
-			notify.success(`Template "${template.name}" deleted`);
+			notify.success(messages.templateDeleted(template.name));
 			onTemplateDeleted?.();
 		} catch (error) {
-			notify.error(`Failed to delete template: ${rpcErrorMessage(error, 'Unknown error')}`);
+			notify.error(messages.failedToDeleteTemplate(rpcErrorMessage(error, messages.unknownError)));
 		}
 	}
 
@@ -364,19 +365,15 @@
 				serverHosts.length === 0
 		);
 		if (blindMinecraft) {
-			w.push(
-				'Minecraft ports route by hostname. Without one here or on the server, players cannot reach them.'
-			);
+			w.push(messages.minecraftPortsRouteByHostnameWithoutOneHere);
 		}
 
 		if (ports.some((p) => p.hostPort === 0 && p.containerPort > 0)) {
-			w.push('Ports without a host port will be auto-assigned a free one on save.');
+			w.push(messages.portsWithoutAHostPortWillBeAuto);
 		}
 
 		if (memory < 64) {
-			w.push(
-				`Memory limit is set to ${memory}MB, which is very low and may cause the container to be killed.`
-			);
+			w.push(messages.memoryLimitIsSetToMBWhichIs(memory));
 		}
 
 		for (const field of configFields) {
@@ -513,13 +510,13 @@
 				promptId: pendingPrompt.id,
 				value: promptValue
 			});
-			notify.success('Sent to module');
+			notify.success(messages.sentToModule);
 			pendingPrompt = null;
 			promptValue = '';
 			// Recheck for follow-up prompts after short delay
 			setTimeout(pollPrompt, 1500);
 		} catch (err) {
-			notify.error(rpcErrorMessage(err, 'Failed to send input'));
+			notify.error(rpcErrorMessage(err, messages.failedToSendInput));
 		} finally {
 			promptSubmitting = false;
 		}
@@ -528,12 +525,12 @@
 	async function handleSubmit() {
 		if (configDenyCount > 0) {
 			activeSection = 'configuration';
-			notify.error('Fix the highlighted configuration fields first');
+			notify.error(messages.fixTheHighlightedConfigurationFieldsFirst);
 			return;
 		}
 		if (certPairIncomplete) {
 			activeSection = 'general';
-			notify.error('Paste both the certificate and the private key');
+			notify.error(messages.pasteBothTheCertificateAndThePrivateKey);
 			return;
 		}
 		const proceed = await showWarnings();
@@ -574,7 +571,7 @@
 					certPem: certPem.trim(),
 					keyPem: keyPem.trim()
 				});
-				notify.success(`Module "${name}" created`);
+				notify.success(messages.moduleCreated(name));
 			} else if (module && systemLocked) {
 				// System modules only send allowed editable fields
 				await rpcClient.module.updateModule({
@@ -585,7 +582,7 @@
 					ports: portsPayload,
 					clearPorts: portsPayload.length === 0
 				});
-				notify.success(`Module "${module.name}" updated`);
+				notify.success(messages.moduleUpdated(module.name));
 			} else if (module) {
 				await rpcClient.module.updateModule({
 					id: module.id,
@@ -616,12 +613,12 @@
 						? { certPem: certPem.trim(), keyPem: keyPem.trim() }
 						: {})
 				});
-				notify.success(`Module "${name}" updated`);
+				notify.success(messages.moduleUpdated(name));
 			}
 			open = false;
 			onSuccess();
 		} catch (error) {
-			notify.error(`Failed: ${rpcErrorMessage(error, 'Unknown error')}`);
+			notify.error(messages.failureReason(rpcErrorMessage(error, messages.unknownError)));
 		} finally {
 			submitting = false;
 		}
@@ -637,14 +634,14 @@
 			<div class="flex h-full min-h-0 flex-col">
 				<div class="flex items-start justify-between gap-4 border-b px-6 py-4">
 					<div>
-						<h2 class="text-lg font-semibold tracking-tight">Add module</h2>
+						<h2 class="text-lg font-semibold tracking-tight">{messages.addModule}</h2>
 						<p class="mt-0.5 text-sm text-muted-foreground">
-							Select a module template to get started
+							{messages.selectAModuleTemplateToGetStarted}
 						</p>
 					</div>
 					<Button variant="ghost" size="icon" class="size-8" onclick={() => (open = false)}>
 						<X class="size-4" />
-						<span class="sr-only">Close</span>
+						<span class="sr-only">{messages.close}</span>
 					</Button>
 				</div>
 
@@ -673,7 +670,7 @@
 								onclick={backToTemplates}
 							>
 								<ArrowLeft class="size-3.5" />
-								Back to templates
+								{messages.backToTemplates}
 							</button>
 						{/if}
 						<div class="flex items-center gap-3">
@@ -683,7 +680,7 @@
 								<DynamicIcon
 									name={mode === 'create' ? selectedTemplate?.icon : undefined}
 									class="size-5"
-									fallback="Package"
+									fallback={messages.package}
 								/>
 							</div>
 							<div class="min-w-0 flex-1">
@@ -720,21 +717,21 @@
 					<div class="space-y-3 border-t p-4">
 						{#if module?.id}
 							<div>
-								<div class="stat-label mb-1.5">Module ID</div>
+								<div class="stat-label mb-1.5">{messages.moduleID}</div>
 								<div class="flex items-center gap-1.5">
 									<code
 										class="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs"
 									>
 										{module.id}
 									</code>
-									<CopyButton text={module.id} label="Copy module ID" class="shrink-0" />
+									<CopyButton text={module.id} label={messages.copyModuleID} class="shrink-0" />
 								</div>
 							</div>
 						{/if}
 						<div class="rounded-lg border bg-muted/30 p-3">
-							<p class="text-xs font-medium">Module aliases</p>
+							<p class="text-xs font-medium">{messages.moduleAliases}</p>
 							<p class="mt-1 mb-2 text-xs text-muted-foreground">
-								Use aliases for dynamic values in any configuration field.
+								{messages.useAliasesForDynamicValuesInAnyConfiguration}
 							</p>
 							<AliasHelper serverId={serverId || ''} moduleId={module?.id} showLabel />
 						</div>
@@ -747,7 +744,7 @@
 							<div class="flex items-start gap-3">
 								<KeyRound class="mt-0.5 size-5 shrink-0 text-amber-500" />
 								<div class="min-w-0 flex-1">
-									<p class="text-sm font-semibold">{pendingPrompt.title || 'Input needed'}</p>
+									<p class="text-sm font-semibold">{pendingPrompt.title || messages.inputNeeded}</p>
 									{#if pendingPrompt.message}
 										<p class="mt-0.5 text-sm text-muted-foreground">{pendingPrompt.message}</p>
 									{/if}
@@ -759,7 +756,7 @@
 												onValueChange={(v) => (promptValue = v ?? '')}
 											>
 												<SelectTrigger class="w-64">
-													{promptValue || 'Select...'}
+													{promptValue || messages.select}
 												</SelectTrigger>
 												<SelectContent>
 													{#each pendingPrompt.options as opt (opt.value)}
@@ -790,7 +787,7 @@
 											{:else}
 												<Check class="size-4" />
 											{/if}
-											Submit
+											{messages.submit}
 										</Button>
 									</div>
 								</div>
@@ -803,10 +800,9 @@
 							<ShieldCheck class="size-4 shrink-0 text-primary" />
 							<p class="text-xs text-muted-foreground">
 								{#if configFields.length > 0}
-									Managed by DiscoPanel. Only its configuration, network settings and resource
-									limits can change.
+									{messages.managedByDiscoPanelOnlyItsConfigurationNetworkSettings}
 								{:else}
-									Managed by DiscoPanel. Only network settings and resource limits can change.
+									{messages.managedByDiscoPanelOnlyNetworkSettingsAndResource}
 								{/if}
 							</p>
 						</div>
@@ -817,136 +813,135 @@
 					<div class="space-y-6">
 						<LabeledInput
 							id="module-name"
-							label="Module name"
+							label={messages.moduleName}
 							bind:value={name}
-							placeholder="Enter module name"
+							placeholder={messages.enterModuleName}
 							disabled={systemLocked}
-							hint="A unique identifier for this module instance"
+							hint={messages.aUniqueIdentifierForThisModuleInstance}
 						/>
 
 						{#if activeTemplate?.certMountPath && !systemLocked}
 							<div class="space-y-3">
-								<h3 class="text-sm font-semibold">Certificate</h3>
+								<h3 class="text-sm font-semibold">{messages.certificate}</h3>
 								<div class="space-y-2">
-									<Label for="module-cert">Certificate (PEM)</Label>
+									<Label for="module-cert">{messages.certificatePEM}</Label>
 									<Textarea
 										id="module-cert"
 										bind:value={certPem}
-										placeholder="-----BEGIN CERTIFICATE-----"
+										placeholder={messages.begincertificate}
 										rows={4}
 										class="font-mono text-xs"
 									/>
 								</div>
 								<div class="space-y-2">
-									<Label for="module-key">Private key (PEM)</Label>
+									<Label for="module-key">{messages.privateKeyPEM}</Label>
 									<Textarea
 										id="module-key"
 										bind:value={keyPem}
-										placeholder="-----BEGIN PRIVATE KEY-----"
+										placeholder={messages.beginprivatekey}
 										rows={4}
 										class="font-mono text-xs"
 									/>
 								</div>
 								{#if certPairIncomplete}
 									<p class="text-xs text-destructive">
-										Paste both parts, the certificate and the private key go together.
+										{messages.pasteBothPartsTheCertificateAndThePrivate}
 									</p>
 								{/if}
 								<p class="text-xs text-muted-foreground">
 									{mode === 'create'
-										? `Optional. Mounted into ${activeTemplate.certMountPath} as tls.crt and tls.key`
-										: `Paste a new pair to replace the mounted certificate. Leave blank to keep the current one.`}
+										? messages.optionalMountedIntoAsTlsCrtAndTls(activeTemplate.certMountPath)
+										: messages.pasteANewPairToReplaceTheMounted}
 								</p>
 							</div>
 						{/if}
 
 						<div class="space-y-3">
-							<h3 class="text-sm font-semibold">Resource limits</h3>
+							<h3 class="text-sm font-semibold">{messages.resourceLimits}</h3>
 							<div class="grid gap-4 sm:grid-cols-2">
 								<LabeledInput
 									id="module-memory"
-									label="Memory (MB)"
+									label={messages.memoryMB}
 									type="number"
 									bind:value={memory}
 									min={64}
 									max={32768}
-									hint="Minimum: 64 MB"
+									hint={messages.minimum64MB}
 								/>
 								<LabeledInput
 									id="module-cpu"
-									label="CPU limit (cores)"
+									label={messages.cpuLimitCores}
 									type="number"
 									bind:value={cpuLimit}
 									min={0.1}
 									max={16}
 									step={0.1}
-									hint="Fraction of CPU cores"
+									hint={messages.fractionOfCPUCores}
 								/>
 							</div>
 						</div>
 
 						<div class="space-y-3">
-							<h3 class="text-sm font-semibold">Container user</h3>
+							<h3 class="text-sm font-semibold">{messages.containerUser}</h3>
 							<div class="grid gap-4 sm:grid-cols-2">
 								<LabeledInput
 									id="module-uid"
-									label="UID"
+									label={messages.uid}
 									bind:value={uid}
 									placeholder={'{{host.uid}}'}
 									class="font-mono"
 									disabled={systemLocked}
-									hint="User ID or alias"
+									hint={messages.userIDOrAlias}
 								/>
 								<LabeledInput
 									id="module-gid"
-									label="GID"
+									label={messages.gid}
 									bind:value={gid}
 									placeholder={'{{host.gid}}'}
 									class="font-mono"
 									disabled={systemLocked}
-									hint="Group ID or alias"
+									hint={messages.groupIDOrAlias}
 								/>
 							</div>
 						</div>
 
 						{#if systemLocked}
 							<div class="space-y-3">
-								<h3 class="text-sm font-semibold">Lifecycle behavior</h3>
+								<h3 class="text-sm font-semibold">{messages.lifecycleBehavior}</h3>
 								<div class="flex items-start gap-2 rounded-lg border bg-card p-3">
 									<ShieldCheck class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 									<p class="text-xs text-muted-foreground">
-										This module runs for the whole panel. Use the Enabled switch on the Modules page
-										to turn it on or off, and that choice survives panel restarts.
+										{messages.thisModuleRunsForTheWholePanelUse}
 									</p>
 								</div>
 							</div>
 						{:else}
 							<div class="space-y-3">
-								<h3 class="text-sm font-semibold">Lifecycle behavior</h3>
+								<h3 class="text-sm font-semibold">{messages.lifecycleBehavior}</h3>
 								<div class="divide-y rounded-lg border bg-card">
 									<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 										<div>
-											<span class="text-sm font-medium">Auto-start</span>
+											<span class="text-sm font-medium">{messages.autoStartLabel}</span>
 											<p class="text-xs text-muted-foreground">
-												Automatically start this module when the server starts
+												{messages.automaticallyStartThisModuleWhenTheServerStarts}
 											</p>
 										</div>
 										<Switch bind:checked={autoStart} />
 									</label>
 									<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 										<div>
-											<span class="text-sm font-medium">Follow server lifecycle</span>
+											<span class="text-sm font-medium">{messages.followServerLifecycle}</span>
 											<p class="text-xs text-muted-foreground">
-												Stop this module when the server stops
+												{messages.stopThisModuleWhenTheServerStops}
 											</p>
 										</div>
 										<Switch bind:checked={followServerLifecycle} />
 									</label>
 									<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 										<div>
-											<span class="text-sm font-medium">Detached mode</span>
+											<span class="text-sm font-medium">{messages.detachedMode}</span>
 											<p class="text-xs text-muted-foreground">
-												Run independently of the server lifecycle
+												{messages.runIndependentlyOfTheServerLifecycle}
 											</p>
 										</div>
 										<Switch bind:checked={detached} />
@@ -962,10 +957,10 @@
 								<div>
 									<span class="flex items-center gap-1.5 text-sm font-medium">
 										<Play class="size-3.5" />
-										Start immediately
+										{messages.startImmediately}
 									</span>
 									<p class="text-xs text-muted-foreground">
-										Launch the module as soon as it's created
+										{messages.launchTheModuleAsSoonAsItS}
 									</p>
 								</div>
 								<Switch bind:checked={startImmediately} />
@@ -974,13 +969,17 @@
 
 						{#if module?.dataPath}
 							<div class="space-y-2">
-								<h3 class="text-sm font-semibold">Data path</h3>
+								<h3 class="text-sm font-semibold">{messages.dataPath}</h3>
 								<div class="flex items-center gap-2 rounded-lg border bg-card p-3">
 									<HardDrive class="size-4 shrink-0 text-muted-foreground" />
 									<code class="min-w-0 flex-1 truncate font-mono text-xs">
 										{module.dataPath}
 									</code>
-									<CopyButton text={module.dataPath} label="Copy data path" class="shrink-0" />
+									<CopyButton
+										text={module.dataPath}
+										label={messages.copyDataPath}
+										class="shrink-0"
+									/>
 								</div>
 							</div>
 						{/if}
@@ -1085,48 +1084,45 @@
 				{:else if activeSection === 'ports'}
 					<CollectionSection
 						count={ports.length}
-						countLabel="port"
-						countSuffix="configured"
-						addLabel="Add port"
+						countLabel={messages.portsConfigured}
+						addLabel={messages.addPort}
 						onAdd={addPort}
 						locked={systemLocked}
 						emptyIcon={Network}
-						emptyTitle="No ports configured"
-						emptyDescription="Add ports to expose container services"
+						emptyTitle={messages.noPortsConfigured}
+						emptyDescription={messages.addPortsToExposeContainerServices}
 					>
 						<NetworkPortRowsEditor bind:ports locked={systemLocked} {serverHosts} />
 					</CollectionSection>
 				{:else if activeSection === 'environment'}
 					<CollectionSection
 						count={envVars.length}
-						countLabel="variable"
-						countSuffix="defined"
-						addLabel="Add variable"
+						countLabel={messages.variablesDefined}
+						addLabel={messages.addVariable}
 						onAdd={addEnvVar}
 						locked={systemLocked}
 						emptyIcon={Variable}
-						emptyTitle="No environment variables"
-						emptyDescription="Add variables to configure the container"
+						emptyTitle={messages.noEnvironmentVariables}
+						emptyDescription={messages.addVariablesToConfigureTheContainer}
 					>
 						<KeyValueRowsEditor
 							bind:rows={envVars}
-							keyPlaceholder="VARIABLE_NAME"
-							valuePlaceholder="value"
-							entryLabel="variable"
+							keyPlaceholder={messages.variablename}
+							valuePlaceholder={messages.value}
+							entryLabel={messages.variable}
 							disabled={systemLocked}
 						/>
 					</CollectionSection>
 				{:else if activeSection === 'volumes'}
 					<CollectionSection
 						count={volumes.length}
-						countLabel="volume"
-						countSuffix="mounted"
-						addLabel="Add volume"
+						countLabel={messages.volumesMounted}
+						addLabel={messages.addVolume}
 						onAdd={addVolume}
 						locked={systemLocked}
 						emptyIcon={HardDrive}
-						emptyTitle="No volumes mounted"
-						emptyDescription="Mount host directories to persist data"
+						emptyTitle={messages.noVolumesMounted}
+						emptyDescription={messages.mountHostDirectoriesToPersistData}
 					>
 						<VolumeMountRowsEditor
 							bind:volumes
@@ -1145,15 +1141,15 @@
 					<fieldset class="min-w-0 space-y-8" disabled={systemLocked}>
 						<CollectionSection
 							count={dependencies.length}
-							title="Dependencies"
-							description="Modules that must be running before this one starts"
-							addLabel="Add"
+							title={messages.dependencies}
+							description={messages.modulesThatMustBeRunningBeforeThisOne}
+							addLabel={messages.add}
 							addOutline
 							onAdd={addDependency}
 							addDisabled={serverModules.length === 0}
 							emptyText={serverModules.length === 0
-								? 'No other modules available on this server'
-								: 'No dependencies configured'}
+								? messages.noOtherModulesAvailableOnThisServer
+								: messages.noDependenciesConfigured}
 						>
 							<div class="space-y-2">
 								{#each dependencies as dep, i (i)}
@@ -1168,7 +1164,7 @@
 											<SelectTrigger class="w-56">
 												<span class="truncate">
 													{serverModules.find((m) => m.id === dep.moduleId)?.name ||
-														'Select module...'}
+														messages.selectModule}
 												</span>
 											</SelectTrigger>
 											<SelectContent>
@@ -1180,11 +1176,11 @@
 
 										<label class="flex cursor-pointer items-center gap-2">
 											<Checkbox bind:checked={dep.waitForHealthy} />
-											<span class="text-sm">Wait for healthy</span>
+											<span class="text-sm">{messages.waitForHealthy}</span>
 										</label>
 
 										<div class="flex items-center gap-2">
-											<Label class="text-sm whitespace-nowrap">Timeout (s)</Label>
+											<Label class="text-sm whitespace-nowrap">{messages.timeoutS}</Label>
 											<Input type="number" bind:value={dep.timeoutSeconds} class="w-24" />
 										</div>
 
@@ -1195,7 +1191,7 @@
 											onclick={() => removeDependency(i)}
 										>
 											<Trash2 class="size-4" />
-											<span class="sr-only">Remove dependency</span>
+											<span class="sr-only">{messages.removeDependency}</span>
 										</Button>
 									</div>
 								{/each}
@@ -1206,46 +1202,46 @@
 							<div>
 								<h3 class="flex items-center gap-1.5 text-sm font-semibold">
 									<Heart class="size-4" />
-									Health check
+									{messages.healthCheck}
 								</h3>
 								<p class="mt-0.5 text-xs text-muted-foreground">
-									Configure how the module's health is monitored
+									{messages.configureHowTheModuleSHealthIsMonitored}
 								</p>
 							</div>
 
 							<div class="grid gap-4 rounded-lg border bg-card p-4 sm:grid-cols-3">
 								<LabeledInput
 									id="module-hc-interval"
-									label="Interval (seconds)"
+									label={messages.intervalSeconds}
 									type="number"
 									bind:value={healthCheckInterval}
 									min={5}
-									hint="Time between checks"
+									hint={messages.timeBetweenChecks}
 								/>
 								<LabeledInput
 									id="module-hc-timeout"
-									label="Timeout (seconds)"
+									label={messages.timeoutSeconds}
 									type="number"
 									bind:value={healthCheckTimeout}
 									min={1}
-									hint="Max wait for response"
+									hint={messages.maxWaitForResponse}
 								/>
 								<LabeledInput
 									id="module-hc-retries"
-									label="Retries"
+									label={messages.retries}
 									type="number"
 									bind:value={healthCheckRetries}
 									min={1}
-									hint="Failures before unhealthy"
+									hint={messages.failuresBeforeUnhealthy}
 								/>
 							</div>
 						</section>
 
 						<section class="space-y-3">
 							<div>
-								<h3 class="text-sm font-semibold">Init command</h3>
+								<h3 class="text-sm font-semibold">{messages.initCommand}</h3>
 								<p class="mt-0.5 text-xs text-muted-foreground">
-									Execute a command inside the container after it starts
+									{messages.executeACommandInsideTheContainerAfterIt}
 								</p>
 							</div>
 
@@ -1258,52 +1254,52 @@
 
 						<section class="space-y-3">
 							<div>
-								<h3 class="text-sm font-semibold">Log driver</h3>
+								<h3 class="text-sm font-semibold">{messages.logDriverLabel}</h3>
 								<p class="mt-0.5 text-xs text-muted-foreground">
-									Configure the Docker logging driver for this module (e.g. local, json-file)
+									{messages.configureTheDockerLoggingDriverForThisModule}
 								</p>
 							</div>
 
 							<div class="rounded-lg border bg-card p-4">
 								<LabeledInput
 									id="module-log-driver"
-									label="Log Type"
+									label={messages.logType}
 									type="text"
-									placeholder="local (default)"
+									placeholder={messages.localDefault}
 									bind:value={logDriver}
-									hint="Leave blank to use system default"
+									hint={messages.leaveBlankToUseSystemDefault}
 								/>
 							</div>
 						</section>
 
 						<CollectionSection
 							count={eventHooks.length}
-							title="Event hooks"
-							description="Actions to run when specific events occur"
-							addLabel="Add hook"
+							title={messages.eventHooks}
+							description={messages.actionsToRunWhenSpecificEventsOccur}
+							addLabel={messages.addHook}
 							addOutline
 							onAdd={addEventHook}
-							emptyText="No event hooks configured"
+							emptyText={messages.noEventHooksConfigured}
 						>
 							<EventHookRowsEditor bind:hooks={eventHooks} />
 						</CollectionSection>
 
 						<CollectionSection
 							count={metadata.length}
-							title="Metadata"
+							title={messages.metadata}
 							headingIcon={Info}
-							description="Custom key-value pairs for module configuration"
-							addLabel="Add entry"
+							description={messages.customKeyValuePairsForModuleConfiguration}
+							addLabel={messages.addEntry}
 							addOutline
 							onAdd={addMetadataEntry}
-							emptyText="No metadata entries"
+							emptyText={messages.noMetadataEntries}
 						>
 							<KeyValueRowsEditor
 								bind:rows={metadata}
 								separator=":"
 								keyClass="w-48"
-								keyPlaceholder="key"
-								entryLabel="entry"
+								keyPlaceholder={messages.key}
+								entryLabel={messages.entry}
 							/>
 						</CollectionSection>
 					</fieldset>
@@ -1311,9 +1307,9 @@
 
 				{#snippet footer()}
 					{#if mode === 'create'}
-						<Button variant="outline" onclick={backToTemplates}>Back</Button>
+						<Button variant="outline" onclick={backToTemplates}>{messages.back}</Button>
 					{:else}
-						<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+						<Button variant="outline" onclick={() => (open = false)}>{messages.cancel}</Button>
 					{/if}
 					<Button
 						onclick={handleSubmit}
@@ -1321,13 +1317,13 @@
 					>
 						{#if submitting}
 							<Loader2 class="size-4 animate-spin" />
-							{mode === 'create' ? 'Creating...' : 'Saving...'}
+							{mode === 'create' ? messages.creating : messages.saving}
 						{:else if mode === 'create'}
 							<Check class="size-4" />
-							Create module
+							{messages.createModule}
 						{:else}
 							<Save class="size-4" />
-							Save changes
+							{messages.saveChanges}
 						{/if}
 					</Button>
 				{/snippet}
@@ -1338,11 +1334,9 @@
 
 <ConfirmDialog
 	bind:open={deleteTemplateOpen}
-	title="Delete template?"
-	description={templateToDelete
-		? `"${templateToDelete.name}" will be removed permanently.\nThis cannot be undone.`
-		: ''}
-	confirmLabel="Delete template"
+	title={messages.confirmDeleteTemplate}
+	description={templateToDelete ? messages.removeTemplateWarning(templateToDelete.name) : ''}
+	confirmLabel={messages.deleteTemplate}
 	destructive
 	onConfirm={confirmDeleteTemplate}
 />
@@ -1357,11 +1351,10 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title class="flex items-center gap-2">
 				<AlertTriangle class="size-5 text-status-warn" />
-				Review warnings
+				{messages.reviewWarnings}
 			</AlertDialog.Title>
 			<AlertDialog.Description>
-				The following issues were detected. You can still proceed, but you may want to review them
-				first.
+				{messages.theFollowingIssuesWereDetectedYouCanStill}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<div class="space-y-2 py-2">
@@ -1375,9 +1368,9 @@
 			{/each}
 		</div>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={handleWarningCancel}>Go back</AlertDialog.Cancel>
+			<AlertDialog.Cancel onclick={handleWarningCancel}>{messages.goBack}</AlertDialog.Cancel>
 			<AlertDialog.Action onclick={handleWarningProceed}>
-				{mode === 'create' ? 'Create anyway' : 'Save anyway'}
+				{mode === 'create' ? messages.createAnyway : messages.saveAnyway}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

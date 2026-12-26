@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { authStore, currentUser } from '$lib/stores/auth';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -102,7 +103,7 @@
 
 	async function createToken() {
 		if (!newTokenForm.name.trim()) {
-			notify.error('Token name is required');
+			notify.error(messages.tokenNameIsRequired);
 			return;
 		}
 
@@ -114,10 +115,10 @@
 				expiresInDays: days
 			});
 			createdToken = resp.plaintextToken;
-			notify.success('API token created');
+			notify.success(messages.apiTokenCreated);
 			await loadTokens();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to create API token');
+			notify.error(error instanceof Error ? error.message : messages.failedToCreateAPIToken);
 		} finally {
 			creatingToken = false;
 		}
@@ -132,10 +133,10 @@
 		if (!deleteTokenTarget) return;
 		try {
 			await rpcClient.auth.deleteAPIToken({ id: deleteTokenTarget.id });
-			notify.success('API token deleted');
+			notify.success(messages.apiTokenDeleted);
 			await loadTokens();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete API token');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteAPIToken);
 		} finally {
 			deleteTokenTarget = null;
 		}
@@ -146,12 +147,12 @@
 		const ok = await copyToClipboard(createdToken);
 		if (ok) {
 			copied = true;
-			notify.success('Token copied to clipboard');
+			notify.success(messages.tokenCopiedToClipboard);
 			setTimeout(() => {
 				copied = false;
 			}, 2000);
 		} else {
-			notify.error('Failed to copy token');
+			notify.error(messages.failedToCopyToken);
 		}
 	}
 
@@ -169,31 +170,31 @@
 
 	async function changePassword() {
 		if (!passwordForm.oldPassword || !passwordForm.newPassword) {
-			notify.error('Please fill in all fields');
+			notify.error(messages.pleaseFillInAllFields);
 			return;
 		}
 
 		if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-			notify.error('New passwords do not match');
+			notify.error(messages.newPasswordsDoNotMatch);
 			return;
 		}
 
 		if (passwordForm.newPassword.length < 8) {
-			notify.error('New password must be at least 8 characters');
+			notify.error(messages.newPasswordMustBeAtLeast8Characters);
 			return;
 		}
 
 		saving = true;
 		try {
 			await authStore.changePassword(passwordForm.oldPassword, passwordForm.newPassword);
-			notify.success('Password changed successfully');
+			notify.success(messages.passwordChangedSuccessfully);
 			passwordForm = {
 				oldPassword: '',
 				newPassword: '',
 				confirmPassword: ''
 			};
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to change password');
+			notify.error(error instanceof Error ? error.message : messages.failedToChangePassword);
 		} finally {
 			saving = false;
 		}
@@ -201,7 +202,7 @@
 </script>
 
 <svelte:head>
-	<title>Profile · DiscoPanel</title>
+	<title>{messages.profileDiscoPanel}</title>
 </svelte:head>
 
 <div class="border-b bg-card/40">
@@ -213,7 +214,7 @@
 				>
 					{initials}
 				</div>
-				<PageHeader title={user.username} description="Your account, security, and API access">
+				<PageHeader title={user.username} description={messages.yourAccountSecurityAndAPIAccess}>
 					<Badge variant={getRoleBadgeVariant(primaryRole)}>{primaryRole}</Badge>
 				</PageHeader>
 			</div>
@@ -224,58 +225,58 @@
 <div class="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6 2xl:max-w-7xl">
 	{#if user}
 		<div class="grid gap-5 md:grid-cols-2">
-			<SectionCard title="Account" description="Details and roles">
+			<SectionCard title={messages.account} description={messages.detailsAndRoles}>
 				<dl class="space-y-3 text-sm">
 					<div class="flex items-center justify-between gap-3">
-						<dt class="text-muted-foreground">Username</dt>
+						<dt class="text-muted-foreground">{messages.username}</dt>
 						<dd class="font-medium">{user.username}</dd>
 					</div>
 					{#if user.email}
 						<div class="flex items-center justify-between gap-3">
-							<dt class="text-muted-foreground">Email</dt>
+							<dt class="text-muted-foreground">{messages.email}</dt>
 							<dd class="truncate font-medium">{user.email}</dd>
 						</div>
 					{/if}
 					<div class="flex items-center justify-between gap-3">
-						<dt class="text-muted-foreground">Sign-in provider</dt>
+						<dt class="text-muted-foreground">{messages.signInProvider}</dt>
 						<dd><Badge variant="outline" class="text-xs">{providerLabel}</Badge></dd>
 					</div>
 					<div class="flex items-start justify-between gap-3">
-						<dt class="text-muted-foreground">Roles</dt>
+						<dt class="text-muted-foreground">{messages.roles}</dt>
 						<dd class="flex flex-wrap justify-end gap-1.5">
 							{#each user.roles || [] as role (role)}
 								<Badge variant={getRoleBadgeVariant(role)} class="text-xs">{role}</Badge>
 							{/each}
 							{#if !user.roles?.length}
-								<span class="text-xs text-muted-foreground">No roles assigned</span>
+								<span class="text-xs text-muted-foreground">{messages.noRolesAssigned}</span>
 							{/if}
 						</dd>
 					</div>
 					<div class="flex items-center justify-between gap-3">
-						<dt class="text-muted-foreground">Member since</dt>
+						<dt class="text-muted-foreground">{messages.memberSince}</dt>
 						<dd class="font-medium">{formatDate(user.createdAt)}</dd>
 					</div>
 					{#if user.lastLogin}
 						<div class="flex items-center justify-between gap-3">
-							<dt class="text-muted-foreground">Last active</dt>
+							<dt class="text-muted-foreground">{messages.lastActive}</dt>
 							<dd class="font-medium">{formatDateTime(user.lastLogin)}</dd>
 						</div>
 					{/if}
 					<div class="flex items-center justify-between gap-3">
-						<dt class="text-muted-foreground">Status</dt>
+						<dt class="text-muted-foreground">{messages.status}</dt>
 						<dd>
 							<Badge
 								variant="outline"
 								class="text-xs {user.isActive ? TONE_BADGE.ok : TONE_BADGE.danger}"
 							>
-								{user.isActive ? 'Active' : 'Inactive'}
+								{user.isActive ? messages.active : messages.inactive}
 							</Badge>
 						</dd>
 					</div>
 				</dl>
 			</SectionCard>
 
-			<SectionCard title="Security" description="Password and sign-in">
+			<SectionCard title={messages.security} description={messages.passwordAndSignIn}>
 				{#if user.authProvider === AuthProvider.LOCAL || !user.authProvider}
 					<form
 						onsubmit={(e) => {
@@ -285,7 +286,7 @@
 						class="space-y-3"
 					>
 						<div class="space-y-1.5">
-							<Label for="old-password">Current password</Label>
+							<Label for="old-password">{messages.currentPassword}</Label>
 							<Input
 								id="old-password"
 								type="password"
@@ -296,19 +297,19 @@
 						</div>
 
 						<div class="space-y-1.5">
-							<Label for="new-password">New password</Label>
+							<Label for="new-password">{messages.newPassword}</Label>
 							<Input
 								id="new-password"
 								type="password"
 								bind:value={passwordForm.newPassword}
 								required
 								disabled={saving}
-								placeholder="Minimum 8 characters"
+								placeholder={messages.minimum8Characters}
 							/>
 						</div>
 
 						<div class="space-y-1.5">
-							<Label for="confirm-password">Confirm new password</Label>
+							<Label for="confirm-password">{messages.confirmNewPassword}</Label>
 							<Input
 								id="confirm-password"
 								type="password"
@@ -321,10 +322,10 @@
 						<Button type="submit" disabled={saving} class="w-full">
 							{#if saving}
 								<Loader2 class="size-4 animate-spin" />
-								Changing password...
+								{messages.changingPassword}
 							{:else}
 								<Key class="size-4" />
-								Change password
+								{messages.changePassword}
 							{/if}
 						</Button>
 					</form>
@@ -332,8 +333,8 @@
 					<div class="rounded-lg border border-dashed p-4 text-center">
 						<Key class="mx-auto mb-2 size-6 text-muted-foreground" />
 						<p class="text-sm text-muted-foreground">
-							Your account uses <span class="font-medium">{providerLabel}</span> authentication. Password
-							changes are managed by your identity provider.
+							{messages.yourAccountUses} <span class="font-medium">{providerLabel}</span>
+							{messages.authenticationPasswordChangesAreManagedByYourIdentity}
 						</p>
 					</div>
 				{/if}
@@ -341,13 +342,13 @@
 		</div>
 
 		<SectionCard
-			title="API tokens"
-			description="Programmatic access tokens that inherit your identity and permissions"
+			title={messages.apiTokens}
+			description={messages.programmaticAccessTokensThatInheritYourIdentityAnd}
 		>
 			{#snippet action()}
 				<Button onclick={() => (showCreateTokenDialog = true)} size="sm">
 					<Plus class="size-4" />
-					Create token
+					{messages.createToken}
 				</Button>
 			{/snippet}
 
@@ -358,18 +359,18 @@
 			{:else if apiTokens.length === 0}
 				<EmptyState
 					icon={KeyRound}
-					title="No API tokens"
-					description="Create a token to authenticate with the DiscoPanel API from scripts and tools."
+					title={messages.noAPITokens}
+					description={messages.createATokenToAuthenticateWithTheDiscoPanel}
 				/>
 			{:else}
 				<div class="overflow-hidden rounded-lg border">
 					<Table>
 						<TableHeader>
 							<TableRow>
-								<TableHead>Name</TableHead>
-								<TableHead>Created</TableHead>
-								<TableHead>Expires</TableHead>
-								<TableHead>Last used</TableHead>
+								<TableHead>{messages.name}</TableHead>
+								<TableHead>{messages.createdLabel}</TableHead>
+								<TableHead>{messages.expires}</TableHead>
+								<TableHead>{messages.lastUsed}</TableHead>
 								<TableHead class="w-16"></TableHead>
 							</TableRow>
 						</TableHeader>
@@ -391,14 +392,16 @@
 												variant="outline"
 												class="text-xs {isExpired(token.expiresAt) ? TONE_BADGE.danger : ''}"
 											>
-												{isExpired(token.expiresAt) ? 'Expired' : formatDate(token.expiresAt)}
+												{isExpired(token.expiresAt)
+													? messages.expired
+													: formatDate(token.expiresAt)}
 											</Badge>
 										{:else}
-											<span class="text-sm text-muted-foreground">Never</span>
+											<span class="text-sm text-muted-foreground">{messages.never}</span>
 										{/if}
 									</TableCell>
 									<TableCell class="text-sm text-muted-foreground">
-										{token.lastUsedAt ? formatDate(token.lastUsedAt) : 'Never'}
+										{token.lastUsedAt ? formatDate(token.lastUsedAt) : messages.never}
 									</TableCell>
 									<TableCell>
 										<Button
@@ -406,7 +409,7 @@
 											size="icon"
 											class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 											onclick={() => requestDeleteToken(token)}
-											title="Delete token"
+											title={messages.deleteToken}
 										>
 											<Trash2 class="size-4" />
 										</Button>
@@ -422,12 +425,12 @@
 		<div class="rounded-lg border bg-card">
 			<EmptyState
 				icon={UserIcon}
-				title="Not signed in"
-				description="You are browsing as a guest. Sign in to manage your account and API tokens."
+				title={messages.notSignedIn}
+				description={messages.youAreBrowsingAsAGuestSignIn}
 			>
 				<Button onclick={() => goto(resolve('/login'))}>
 					<LogIn class="size-4" />
-					Sign in
+					{messages.signIn}
 				</Button>
 			</EmptyState>
 		</div>
@@ -442,11 +445,11 @@
 >
 	<DialogContent class="sm:max-w-lg">
 		<DialogHeader>
-			<DialogTitle>{createdToken ? 'Token created' : 'Create API token'}</DialogTitle>
+			<DialogTitle>{createdToken ? messages.tokenCreated : messages.createAPIToken}</DialogTitle>
 			<DialogDescription>
 				{createdToken
-					? "Copy your token now, it won't be shown again"
-					: 'Tokens inherit your full identity, roles, and permissions'}
+					? messages.copyYourTokenNowItWonTBe
+					: messages.tokensInheritYourFullIdentityRolesAndPermissions}
 			</DialogDescription>
 		</DialogHeader>
 
@@ -475,12 +478,12 @@
 				<Alert class="border-status-warn/30 bg-status-warn/5">
 					<AlertTriangle class="size-4 text-status-warn" />
 					<AlertDescription class="text-sm">
-						This token will not be shown again. If you lose it, create a new one.
+						{messages.thisTokenWillNotBeShownAgainIf}
 					</AlertDescription>
 				</Alert>
 
 				<div class="space-y-1.5">
-					<p class="stat-label">Example usage</p>
+					<p class="stat-label">{messages.exampleUsage}</p>
 					<pre
 						class="overflow-x-auto rounded-lg border bg-terminal p-3 font-mono text-xs whitespace-pre text-terminal-foreground transition-colors duration-300">curl {window
 							.location.origin}/discopanel.v1.UserService/ListUsers \
@@ -493,7 +496,7 @@
 		{:else}
 			<div class="space-y-4">
 				<div class="space-y-2">
-					<Label for="token-name">Token name</Label>
+					<Label for="token-name">{messages.tokenName}</Label>
 					<Input
 						id="token-name"
 						bind:value={newTokenForm.name}
@@ -503,7 +506,7 @@
 				</div>
 
 				<div class="space-y-2">
-					<Label>Expiration</Label>
+					<Label>{messages.expiration}</Label>
 					<Select
 						value={newTokenForm.expiresInDays || 'never'}
 						type="single"
@@ -515,26 +518,26 @@
 						<SelectTrigger class="w-full">
 							<span>
 								{#if !newTokenForm.expiresInDays}
-									No expiration
+									{messages.noExpiration}
 								{:else if newTokenForm.expiresInDays === '365'}
-									1 year
+									{messages.text1Year}
 								{:else}
-									{newTokenForm.expiresInDays} days
+									{messages.days(newTokenForm.expiresInDays)}
 								{/if}
 							</span>
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="never">No expiration</SelectItem>
-							<SelectItem value="7">7 days</SelectItem>
-							<SelectItem value="30">30 days</SelectItem>
-							<SelectItem value="90">90 days</SelectItem>
-							<SelectItem value="365">1 year</SelectItem>
+							<SelectItem value="never">{messages.noExpiration}</SelectItem>
+							<SelectItem value="7">{messages.text7Days}</SelectItem>
+							<SelectItem value="30">{messages.text30Days}</SelectItem>
+							<SelectItem value="90">{messages.text90Days}</SelectItem>
+							<SelectItem value="365">{messages.text1Year}</SelectItem>
 						</SelectContent>
 					</Select>
 					<p class="text-xs text-muted-foreground">
 						{newTokenForm.expiresInDays
-							? `Token expires after ${newTokenForm.expiresInDays} days.`
-							: 'Token never expires. You can revoke it at any time.'}
+							? messages.tokenExpiresAfterDays(newTokenForm.expiresInDays)
+							: messages.tokenNeverExpiresYouCanRevokeItAt}
 					</p>
 				</div>
 			</div>
@@ -545,24 +548,24 @@
 				<Button onclick={copyToken} variant="outline">
 					{#if copied}
 						<Check class="size-4" />
-						Copied
+						{messages.copied}
 					{:else}
 						<Copy class="size-4" />
-						Copy token
+						{messages.copyToken}
 					{/if}
 				</Button>
-				<Button onclick={closeCreateDialog}>Done</Button>
+				<Button onclick={closeCreateDialog}>{messages.done}</Button>
 			{:else}
 				<Button variant="outline" onclick={closeCreateDialog} disabled={creatingToken}>
-					Cancel
+					{messages.cancel}
 				</Button>
 				<Button onclick={createToken} disabled={creatingToken || !newTokenForm.name.trim()}>
 					{#if creatingToken}
 						<Loader2 class="size-4 animate-spin" />
-						Creating...
+						{messages.creating}
 					{:else}
 						<KeyRound class="size-4" />
-						Create token
+						{messages.createToken}
 					{/if}
 				</Button>
 			{/if}
@@ -572,9 +575,9 @@
 
 <ConfirmDialog
 	bind:open={deleteTokenOpen}
-	title="Delete token {deleteTokenTarget?.name ?? ''}?"
-	description="Anything authenticating with this token stops working immediately."
-	confirmLabel="Delete token"
+	title={messages.deleteTokenWithName(deleteTokenTarget?.name ?? '')}
+	description={messages.anythingAuthenticatingWithThisTokenStopsWorkingImmediately}
+	confirmLabel={messages.deleteToken}
 	destructive
 	onConfirm={confirmDeleteToken}
 />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { resolve } from '$app/paths';
 	import { NetworkOwnerKind } from '$lib/proto/discopanel/v1/proxy_pb';
 	import { ModuleProtocol } from '$lib/proto/discopanel/v1/storage_pb';
@@ -38,7 +39,9 @@
 		return out;
 	});
 
-	let addressLabel = $derived(isMinecraft ? 'Player address' : isHttp ? 'Web address' : 'Address');
+	let addressLabel = $derived(
+		isMinecraft ? messages.playerAddress : isHttp ? messages.webAddress : messages.address
+	);
 	// All hostnames share status so use the first route
 	let route = $derived(service.routes[0] ?? null);
 	let stats = $derived(route ? routeStatsSummary(route) : '');
@@ -48,7 +51,10 @@
 <div class="flex h-full min-h-0 flex-col">
 	<InspectorHeader
 		title={ownerName}
-		subtitle="{service.protocols.map(laneLabel).join(' + ')} on port {service.port}"
+		subtitle={messages.onPortWithValueAndPort(
+			service.protocols.map(laneLabel).join(' + '),
+			service.port
+		)}
 		{onBack}
 	>
 		{#snippet icon()}
@@ -70,23 +76,25 @@
 			<div
 				class="rounded-lg border border-status-busy/30 bg-status-busy/10 p-3 text-xs text-status-busy"
 			>
-				Still serving {service.staleHostnames.join(', ')} without a reservation
+				{messages.stillServingWithoutAReservation(service.staleHostnames.join(', '))}
 			</div>
 		{/if}
 
 		<div class="space-y-2 text-sm">
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-muted-foreground">State</span>
+				<span class="text-muted-foreground">{messages.state}</span>
 				{#if route}
 					<Badge variant="outline" class="text-xs {routeStateClass(route)}">
 						{routeStateLabel(route)}
 					</Badge>
 				{:else}
-					<Badge variant="outline" class="text-xs">Not serving</Badge>
+					<Badge variant="outline" class="text-xs">{messages.notServing}</Badge>
 				{/if}
 			</div>
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-muted-foreground">{isModule ? 'Module' : 'Server'}</span>
+				<span class="text-muted-foreground"
+					>{isModule ? messages.module : messages.serverLabel}</span
+				>
 				{#if serverId}
 					<a
 						href={resolve(`/servers/${serverId}`)}
@@ -101,13 +109,13 @@
 			</div>
 			{#if route?.backendHost}
 				<div class="flex items-center justify-between gap-3">
-					<span class="text-muted-foreground">Backend</span>
+					<span class="text-muted-foreground">{messages.backend}</span>
 					<span class="font-mono text-xs">{route.backendHost}:{route.backendPort}</span>
 				</div>
 			{/if}
 			{#if route?.portName}
 				<div class="flex items-center justify-between gap-3">
-					<span class="text-muted-foreground">Port name</span>
+					<span class="text-muted-foreground">{messages.portName}</span>
 					<span class="font-mono text-xs">{route.portName}</span>
 				</div>
 			{/if}
@@ -115,7 +123,7 @@
 
 		{#if stats}
 			<div>
-				<span class="stat-label">Traffic</span>
+				<span class="stat-label">{messages.traffic}</span>
 				<p class="mt-1.5 text-xs text-muted-foreground tabular-nums">{stats}</p>
 			</div>
 		{/if}

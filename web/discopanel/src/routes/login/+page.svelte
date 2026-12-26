@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -45,11 +46,10 @@
 	let invitePin = $state('');
 
 	const ssoErrorMessages: Record<string, string> = {
-		provider_unavailable: 'The identity provider could not be reached. Try again in a moment.',
-		access_denied:
-			'Your account claims are too restrictive and missing a required claim for discopanel',
-		no_mapped_roles: 'None of your groups map to a DiscoPanel role.',
-		membership_check_failed: 'The membership check against the identity provider failed.'
+		provider_unavailable: messages.theIdentityProviderCouldNotBeReachedTry,
+		access_denied: messages.yourAccountClaimsAreTooRestrictiveAndMissing,
+		no_mapped_roles: messages.noneOfYourGroupsMapToADiscoPanel,
+		membership_check_failed: messages.theMembershipCheckAgainstTheIdentityProviderFailed
 	};
 
 	onMount(() => {
@@ -67,12 +67,12 @@
 						goto(resolve('/'));
 						return;
 					}
-					error = 'Session validation failed. Please try again.';
+					error = messages.sessionValidationFailedPleaseTryAgain;
 					await loadAuthStatus(null);
 					validatingSso = false;
 				})
 				.catch(async () => {
-					error = 'Session validation failed. Please try again.';
+					error = messages.sessionValidationFailedPleaseTryAgain;
 					await loadAuthStatus(null);
 					validatingSso = false;
 				});
@@ -83,7 +83,7 @@
 
 		const ssoError = urlParams.get('error');
 		if (ssoError) {
-			error = ssoErrorMessages[ssoError] ?? `Sign in with SSO failed (${ssoError}).`;
+			error = ssoErrorMessages[ssoError] ?? messages.signInWithSSOFailed(ssoError);
 			window.history.replaceState({}, '', resolve('/login'));
 		}
 
@@ -107,8 +107,7 @@
 					goto(resolve('/'));
 					return;
 				}
-				error =
-					'The server reports no sign-in method yet still requires one. Check the DiscoPanel log for auth errors.';
+				error = messages.theServerReportsNoSignInMethodYet;
 				return;
 			}
 
@@ -137,7 +136,9 @@
 			}
 		} catch (err) {
 			console.error('Failed to load auth status:', err);
-			error = `Could not reach the server (${rpcErrorMessage(err, 'unknown error')}). Refresh to try again.`;
+			error = messages.couldNotReachTheServerRefreshToTry(
+				rpcErrorMessage(err, messages.unknownFailure)
+			);
 		}
 	}
 
@@ -147,12 +148,12 @@
 
 		try {
 			await authStore.login(username, password);
-			notify.success('Logged in successfully');
+			notify.success(messages.loggedInSuccessfully);
 			setTimeout(() => {
 				goto(resolve('/'));
 			}, 100);
 		} catch (err: unknown) {
-			error = err instanceof Error ? err.message : 'Login failed';
+			error = err instanceof Error ? err.message : messages.loginFailed;
 			loading = false;
 		}
 	}
@@ -161,12 +162,12 @@
 		error = '';
 
 		if (password !== confirmPassword) {
-			error = 'Passwords do not match';
+			error = messages.passwordsDoNotMatch;
 			return;
 		}
 
 		if (password.length < 8) {
-			error = 'Password must be at least 8 characters';
+			error = messages.passwordMustBeAtLeast8Characters;
 			return;
 		}
 
@@ -182,14 +183,14 @@
 			);
 			notify.success(
 				authStatus.firstUserSetup
-					? 'Admin account created successfully'
-					: 'Account created successfully'
+					? messages.adminAccountCreatedSuccessfully
+					: messages.accountCreatedSuccessfully
 			);
 			setTimeout(() => {
 				goto(resolve('/'));
 			}, 100);
 		} catch (err: unknown) {
-			error = err instanceof Error ? err.message : 'Registration failed';
+			error = err instanceof Error ? err.message : messages.registrationFailed;
 			loading = false;
 		}
 	}
@@ -201,7 +202,7 @@
 				window.location.href = response.loginUrl;
 			}
 		} catch (err: unknown) {
-			error = rpcErrorMessage(err, 'Failed to initiate SSO login');
+			error = rpcErrorMessage(err, messages.failedToInitiateSSOLogin);
 		}
 	}
 
@@ -210,10 +211,10 @@
 		loading = true;
 		try {
 			await authStore.useRecoveryKey(recoveryKey);
-			notify.success('Panel reset to first-user setup');
+			notify.success(messages.panelResetToFirstUserSetup);
 			window.location.reload();
 		} catch (err: unknown) {
-			error = err instanceof Error ? err.message : 'Invalid recovery key';
+			error = err instanceof Error ? err.message : messages.invalidRecoveryKey;
 			loading = false;
 		}
 	}
@@ -230,7 +231,7 @@
 </script>
 
 <svelte:head>
-	<title>Sign in · DiscoPanel</title>
+	<title>{messages.signInDiscoPanel}</title>
 </svelte:head>
 
 {#snippet loginForm()}
@@ -238,33 +239,33 @@
 		{#if localAuthEnabled}
 			<form onsubmit={handleSubmit} class="space-y-4">
 				<div class="space-y-2">
-					<Label for="username">Username</Label>
+					<Label for="username">{messages.username}</Label>
 					<Input
 						id="username"
 						type="text"
 						bind:value={username}
 						required
 						disabled={loading}
-						placeholder="Enter your username"
+						placeholder={messages.enterYourUsername}
 					/>
 				</div>
 				<div class="space-y-2">
-					<Label for="password">Password</Label>
+					<Label for="password">{messages.password}</Label>
 					<Input
 						id="password"
 						type="password"
 						bind:value={password}
 						required
 						disabled={loading}
-						placeholder="Enter your password"
+						placeholder={messages.enterYourPassword}
 					/>
 				</div>
 				<Button type="submit" class="glow-primary w-full" disabled={loading}>
 					{#if loading}
 						<Loader2 class="size-4 animate-spin" />
-						Signing in...
+						{messages.signingIn}
 					{:else}
-						Sign in
+						{messages.signIn}
 					{/if}
 				</Button>
 			</form>
@@ -277,7 +278,7 @@
 						<span class="w-full border-t"></span>
 					</div>
 					<div class="relative flex justify-center text-xs uppercase">
-						<span class="bg-card px-2 text-muted-foreground">Or</span>
+						<span class="bg-card px-2 text-muted-foreground">{messages.or}</span>
 					</div>
 				</div>
 			{/if}
@@ -288,7 +289,7 @@
 				onclick={handleOIDCLogin}
 				disabled={loading}
 			>
-				Sign in with SSO
+				{messages.signInWithSSO}
 			</Button>
 		{/if}
 	</div>
@@ -303,67 +304,67 @@
 			</Alert>
 		{/if}
 		<div class="space-y-2">
-			<Label for="reg-username">Username</Label>
+			<Label for="reg-username">{messages.username}</Label>
 			<Input
 				id="reg-username"
 				type="text"
 				bind:value={username}
 				required
 				disabled={loading}
-				placeholder="Choose a username"
+				placeholder={messages.chooseAUsername}
 			/>
 		</div>
 		<div class="space-y-2">
-			<Label for="reg-email">Email (optional)</Label>
+			<Label for="reg-email">{messages.emailOptional}</Label>
 			<Input
 				id="reg-email"
 				type="email"
 				bind:value={email}
 				disabled={loading}
-				placeholder="your@email.com"
+				placeholder={messages.yourEmailCom}
 			/>
 		</div>
 		<div class="space-y-2">
-			<Label for="reg-password">Password</Label>
+			<Label for="reg-password">{messages.password}</Label>
 			<Input
 				id="reg-password"
 				type="password"
 				bind:value={password}
 				required
 				disabled={loading}
-				placeholder="Choose a password"
+				placeholder={messages.chooseAPassword}
 			/>
 		</div>
 		<div class="space-y-2">
-			<Label for="reg-confirm">Confirm password</Label>
+			<Label for="reg-confirm">{messages.confirmPassword}</Label>
 			<Input
 				id="reg-confirm"
 				type="password"
 				bind:value={confirmPassword}
 				required
 				disabled={loading}
-				placeholder="Confirm your password"
+				placeholder={messages.confirmYourPassword}
 			/>
 		</div>
 		{#if inviteValid && inviteRequiresPin}
 			<div class="space-y-2">
-				<Label for="reg-pin">Invite PIN</Label>
+				<Label for="reg-pin">{messages.invitePIN}</Label>
 				<Input
 					id="reg-pin"
 					type="password"
 					bind:value={invitePin}
 					required
 					disabled={loading}
-					placeholder="Enter invite PIN"
+					placeholder={messages.enterInvitePIN}
 				/>
 			</div>
 		{/if}
 		<Button type="submit" class="glow-primary w-full" disabled={loading}>
 			{#if loading}
 				<Loader2 class="size-4 animate-spin" />
-				Creating account...
+				{messages.creatingAccount}
 			{:else}
-				Create account
+				{messages.createAccount}
 			{/if}
 		</Button>
 	</form>
@@ -382,14 +383,14 @@
 			<div class="flex items-center gap-3">
 				<DiscoLogo class="size-12" spotlight />
 				<span class="font-mono text-3xl font-bold tracking-tight"
-					>disco<span class="text-[#55aa55]">panel</span></span
+					>{messages.disco}<span class="text-[#55aa55]">{messages.panel}</span></span
 				>
 			</div>
 			<p class="text-sm text-muted-foreground">
 				{#if authStatus.firstUserSetup}
-					Welcome! Create your admin account to get started.
+					{messages.welcomeCreateYourAdminAccountToGetStarted}
 				{:else}
-					Sign in to manage your Minecraft servers
+					{messages.signInToManageYourMinecraftServers}
 				{/if}
 			</p>
 		</div>
@@ -406,79 +407,77 @@
 				{#if validatingSso}
 					<div class="flex flex-col items-center gap-3 py-10 text-muted-foreground">
 						<Loader2 class="size-6 animate-spin" />
-						<p class="text-sm">Completing sign in...</p>
+						<p class="text-sm">{messages.completingSignIn}</p>
 					</div>
 				{:else if authStatus.firstUserSetup}
 					<form onsubmit={handleSubmit} class="space-y-4">
 						<div class="space-y-2">
-							<Label for="admin-username">Admin username</Label>
+							<Label for="admin-username">{messages.adminUsername}</Label>
 							<Input
 								id="admin-username"
 								type="text"
 								bind:value={username}
 								required
 								disabled={loading}
-								placeholder="Choose admin username"
+								placeholder={messages.chooseAdminUsername}
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="admin-email">Email (optional)</Label>
+							<Label for="admin-email">{messages.emailOptional}</Label>
 							<Input
 								id="admin-email"
 								type="email"
 								bind:value={email}
 								disabled={loading}
-								placeholder="admin@example.com"
+								placeholder={messages.adminExampleCom}
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="admin-password">Password</Label>
+							<Label for="admin-password">{messages.password}</Label>
 							<Input
 								id="admin-password"
 								type="password"
 								bind:value={password}
 								required
 								disabled={loading}
-								placeholder="Choose a strong password"
+								placeholder={messages.chooseAStrongPassword}
 							/>
 						</div>
 						<div class="space-y-2">
-							<Label for="admin-confirm">Confirm password</Label>
+							<Label for="admin-confirm">{messages.confirmPassword}</Label>
 							<Input
 								id="admin-confirm"
 								type="password"
 								bind:value={confirmPassword}
 								required
 								disabled={loading}
-								placeholder="Confirm your password"
+								placeholder={messages.confirmYourPassword}
 							/>
 						</div>
 						<Alert>
 							<AlertCircle class="size-4" />
 							<AlertDescription>
 								{#if oidcEnabled}
-									A local admin account is required for initial setup, even with SSO enabled. This
-									ensures you always have a fallback login to manage the system if your identity
-									provider becomes unavailable.
+									{messages.aLocalAdminAccountIsRequiredForInitial}
 								{:else}
-									This will be the admin account with full system access.
+									{messages.thisWillBeTheAdminAccountWithFull}
 								{/if}
 							</AlertDescription>
 						</Alert>
 						<Button type="submit" class="glow-primary w-full" disabled={loading}>
 							{#if loading}
 								<Loader2 class="size-4 animate-spin" />
-								Creating admin account...
+								{messages.creatingAdminAccount}
 							{:else}
-								Create admin account
+								{messages.createAdminAccount}
 							{/if}
 						</Button>
 					</form>
 				{:else if (authStatus.allowRegistration || inviteValid) && localAuthEnabled}
 					<Tabs bind:value={mode} class="w-full">
 						<TabsList class="grid w-full grid-cols-2">
-							<TabsTrigger value="login">Log in</TabsTrigger>
-							<TabsTrigger value="register">Register</TabsTrigger>
+							<TabsTrigger value="login">{messages.logIn}</TabsTrigger>
+							<TabsTrigger value="register">{messages.register}</TabsTrigger>
 						</TabsList>
 
 						<TabsContent value="login" class="pt-2">
@@ -498,18 +497,17 @@
 						<Alert variant="destructive">
 							<AlertCircle class="size-4" />
 							<AlertDescription>
-								This will delete all users, sessions, and invites. Server configs and data are
-								preserved. This cannot be undone.
+								{messages.thisWillDeleteAllUsersSessionsAndInvites}
 							</AlertDescription>
 						</Alert>
 						<div class="space-y-2">
-							<Label for="recovery-key">Recovery key</Label>
+							<Label for="recovery-key">{messages.recoveryKey}</Label>
 							<Input
 								id="recovery-key"
 								type="password"
 								bind:value={recoveryKey}
 								disabled={loading}
-								placeholder="Paste your recovery key"
+								placeholder={messages.pasteYourRecoveryKey}
 							/>
 						</div>
 						<div class="flex gap-2">
@@ -522,7 +520,7 @@
 								}}
 								disabled={loading}
 							>
-								Cancel
+								{messages.cancel}
 							</Button>
 							<Button
 								variant="destructive"
@@ -532,9 +530,9 @@
 							>
 								{#if loading}
 									<Loader2 class="size-4 animate-spin" />
-									Resetting...
+									{messages.resetting}
 								{:else}
-									Reset panel
+									{messages.resetPanel}
 								{/if}
 							</Button>
 						</div>
@@ -547,7 +545,7 @@
 							onclick={() => (showRecovery = true)}
 						>
 							<KeyRound class="size-3" />
-							Forgot access? Recovery
+							{messages.forgotAccessRecovery}
 						</button>
 					</div>
 				{/if}
@@ -558,11 +556,11 @@
 							<span class="w-full border-t"></span>
 						</div>
 						<div class="relative flex justify-center text-xs uppercase">
-							<span class="bg-card px-2 text-muted-foreground">Or</span>
+							<span class="bg-card px-2 text-muted-foreground">{messages.or}</span>
 						</div>
 					</div>
 					<Button variant="ghost" class="w-full" onclick={() => goto(resolve('/'))}>
-						Continue as guest
+						{messages.continueAsGuest}
 					</Button>
 				{/if}
 			</CardContent>

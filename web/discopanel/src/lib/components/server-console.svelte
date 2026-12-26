@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages, locale } from '$lib/i18n';
 	import { onDestroy, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
@@ -62,8 +63,8 @@
 	// Actions channel shows DiscoPanel server events
 	let channel = $state<'server' | 'actions'>('server');
 	const CHANNELS = [
-		{ id: 'server', label: 'server', icon: Terminal },
-		{ id: 'actions', label: 'activity', icon: Activity }
+		{ id: 'server', label: messages.server, icon: Terminal },
+		{ id: 'actions', label: messages.activityLowercase, icon: Activity }
 	] as const;
 	let actions = $state<ServerAction[]>([]);
 	let actionsLoaded = $state(false);
@@ -75,10 +76,10 @@
 	const AUTOMATION_SOURCES = new Set([
 		'panel',
 		'runtime',
-		'crash doctor',
+		messages.crashDoctor,
 		'scheduler',
 		'provisioner',
-		'mod check',
+		messages.modCheck,
 		'autopause',
 		'autostop',
 		'autostart',
@@ -176,7 +177,7 @@
 
 	function actionTime(a: ServerAction) {
 		if (!a.timestamp) return '';
-		return timestampDate(a.timestamp).toLocaleString(undefined, {
+		return timestampDate(a.timestamp).toLocaleString(locale, {
 			month: 'short',
 			day: 'numeric',
 			hour: '2-digit',
@@ -275,7 +276,7 @@
 			if (result.serverId === server.id) {
 				clearCommandInFlight();
 				if (!result.success) {
-					notify.error(result.error || 'Failed to execute command');
+					notify.error(result.error || messages.failedToExecuteCommand);
 				}
 			}
 		});
@@ -570,11 +571,11 @@
 			});
 			const response = await rpcClient.server.sendCommand(request, silentCallOptions);
 			if (!response.success) {
-				notify.error(response.error || 'Failed to execute command');
+				notify.error(response.error || messages.failedToExecuteCommand);
 			}
 		} catch (error) {
 			notify.error(
-				'Failed to send command: ' + (error instanceof Error ? error.message : 'Unknown error')
+				messages.failedToSendCommand(error instanceof Error ? error.message : messages.unknownError)
 			);
 			// Restore unsent command on failure
 			if (!command) command = cmdToSend;
@@ -594,10 +595,12 @@
 			await rpcClient.server.clearServerLogs(request, silentCallOptions);
 			logEntries = [];
 			unseenLines = 0;
-			notify.success('Console cleared');
+			notify.success(messages.consoleCleared);
 		} catch (error) {
 			notify.error(
-				'Failed to clear console: ' + (error instanceof Error ? error.message : 'Unknown error')
+				messages.failedToClearConsole(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		}
 	}
@@ -614,7 +617,9 @@
 			url = response.url;
 		} catch (error) {
 			notify.error(
-				'Failed to upload to mclo.gs: ' + (error instanceof Error ? error.message : 'Unknown error')
+				messages.failedToUploadToMcloGs(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		} finally {
 			uploading = false;
@@ -622,7 +627,7 @@
 		if (!url) return;
 		// Show uploaded link even if clipboard copy fails
 		const copied = await copyToClipboard(url);
-		notify.success(copied ? 'mclo.gs link copied' : 'Logs uploaded, copy this link', {
+		notify.success(copied ? messages.mcloGsLinkCopied : messages.logsUploadedCopyThisLink, {
 			description: url,
 			duration: 15000
 		});
@@ -639,7 +644,7 @@
 		a.click();
 		document.body.removeChild(a);
 		URL.revokeObjectURL(url);
-		notify.success('Logs downloaded');
+		notify.success(messages.logsDownloaded);
 	}
 
 	function handleTailChange() {
@@ -655,14 +660,14 @@
 	let streamLive = $derived(wsConnectionState === 'authenticated');
 	let streamLabel = $derived(
 		wsConnectionState === 'authenticated'
-			? 'Live stream connected'
+			? messages.liveStreamConnected
 			: wsConnectionState === 'connecting'
-				? 'Connecting to stream...'
+				? messages.connectingToStream
 				: wsConnectionState === 'connected'
-					? 'Authenticating stream...'
+					? messages.authenticatingStream
 					: wsConnectionState === 'unauthorized'
-						? 'Signed out, sign in again for live logs'
-						: 'Stream offline, refreshing every few seconds'
+						? messages.signedOutSignInAgainForLiveLogs
+						: messages.streamOfflineRefreshingEveryFewSeconds
 	);
 </script>
 
@@ -708,7 +713,11 @@
 								: 'bg-terminal-foreground/30'}"
 							class:animate-pulse={streamLive}
 						></span>
-						{streamLive ? 'live' : wsConnectionState === 'unauthorized' ? 'signed out' : 'polling'}
+						{streamLive
+							? 'live'
+							: wsConnectionState === 'unauthorized'
+								? messages.signedOut
+								: 'polling'}
 					</span>
 				</Tooltip.Trigger>
 				<Tooltip.Content>{streamLabel}</Tooltip.Content>
@@ -719,7 +728,7 @@
 					{#if traceFilter}
 						<button
 							class="flex h-6 max-w-32 min-w-0 items-center gap-1 rounded-md border border-amber-600/40 px-2 font-mono text-[11px] text-amber-700/90 sm:max-w-none dark:border-amber-400/30 dark:text-amber-300/80"
-							title="Clear incident filter"
+							title={messages.clearIncidentFilter}
 							onclick={() => (traceFilter = '')}
 						>
 							<span class="truncate">{traceFilter}</span>
@@ -728,15 +737,15 @@
 					{/if}
 					<div
 						class="flex h-6 items-center rounded-md border border-terminal-foreground/10 pl-2 font-mono text-[11px]"
-						title="Filter by source"
+						title={messages.filterBySource}
 					>
-						<span class="hidden text-terminal-foreground/40 sm:inline">Source:</span>
+						<span class="hidden text-terminal-foreground/40 sm:inline">{messages.sourceLabel}</span>
 						<span class="relative flex h-full items-center">
 							<select
 								bind:value={sourceFilter}
 								class="h-full appearance-none bg-transparent pr-5 pl-1.5 font-mono text-[11px] text-terminal-foreground/70 focus:outline-none"
 							>
-								<option value="all" class="bg-terminal">all</option>
+								<option value="all" class="bg-terminal">{messages.allLowercase}</option>
 								{#each actionSources as source (source)}
 									<option value={source} class="bg-terminal">{source}</option>
 								{/each}
@@ -749,9 +758,9 @@
 				{:else}
 					<div
 						class="flex h-6 items-center rounded-md border border-terminal-foreground/10 pl-2 font-mono text-[11px]"
-						title="Lines loaded / lines of history to keep"
+						title={messages.linesLoadedLinesOfHistoryToKeep}
 					>
-						<span class="hidden text-terminal-foreground/40 sm:inline">Lines:</span>
+						<span class="hidden text-terminal-foreground/40 sm:inline">{messages.lines}</span>
 						<span class="px-1.5 text-terminal-foreground/70 tabular-nums">{logEntries.length}</span>
 						<span class="text-terminal-foreground/25">/</span>
 						<span class="relative flex h-full items-center">
@@ -786,7 +795,7 @@
 									{/if}
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Share via mclo.gs</Tooltip.Content>
+							<Tooltip.Content>{messages.shareViaMcloGs}</Tooltip.Content>
 						</Tooltip.Root>
 						<Tooltip.Root>
 							<Tooltip.Trigger>
@@ -800,7 +809,7 @@
 									<Download class="size-3.5" />
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Download logs</Tooltip.Content>
+							<Tooltip.Content>{messages.downloadLogs}</Tooltip.Content>
 						</Tooltip.Root>
 						<Tooltip.Root>
 							<Tooltip.Trigger>
@@ -809,13 +818,13 @@
 									variant="ghost"
 									onclick={() => (clearConfirmOpen = true)}
 									disabled={logEntries.length === 0}
-									aria-label="Clear console"
+									aria-label={messages.clearConsole}
 									class="size-6.5 text-terminal-foreground/45 hover:bg-terminal-foreground/10 hover:text-terminal-foreground"
 								>
 									<Trash2 class="size-3.5" />
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Clear console</Tooltip.Content>
+							<Tooltip.Content>{messages.clearConsole}</Tooltip.Content>
 						</Tooltip.Root>
 					</div>
 				{/if}
@@ -826,7 +835,7 @@
 		<nav
 			class="flex shrink-0 items-center gap-1 border-t border-terminal-foreground/8 px-3 py-1 sm:order-0 sm:items-end sm:border-t-0 sm:px-0 sm:pt-1.5"
 			role="tablist"
-			aria-label="Console channels"
+			aria-label={messages.consoleChannels}
 		>
 			{#each CHANNELS as tab (tab.id)}
 				<button
@@ -857,9 +866,11 @@
 						class="flex h-full flex-col items-center justify-center gap-1.5 text-terminal-foreground/35"
 					>
 						<Activity class="size-6" />
-						<p class="font-mono text-sm">No activity yet</p>
+						<p class="font-mono text-sm">{messages.noActivityYet}</p>
 						<p class="font-mono text-xs">
-							{actionsLoaded ? 'Starts, stops, repairs, and mod changes appear here' : 'Loading...'}
+							{actionsLoaded
+								? messages.startsStopsRepairsAndModChangesAppearHere
+								: messages.loadingLabel}
 						</p>
 					</div>
 				{:else}
@@ -899,7 +910,7 @@
 										{#if key === 'trace'}
 											<button
 												class="w-fit break-all text-amber-700/90 hover:underline dark:text-amber-300/80"
-												title="Show only this incident"
+												title={messages.showOnlyThisIncident}
 												onclick={() => (traceFilter = value)}
 											>
 												{value}
@@ -918,11 +929,11 @@
 					class="flex h-full flex-col items-center justify-center gap-1.5 text-terminal-foreground/35"
 				>
 					<ChevronRight class="size-6" />
-					<p class="font-mono text-sm">No output</p>
+					<p class="font-mono text-sm">{messages.noOutput}</p>
 					<p class="font-mono text-xs">
 						{[ServerStatus.STOPPED, ServerStatus.ERROR].includes(server.status)
-							? 'Start the server to see logs here'
-							: 'Waiting for output...'}
+							? messages.startTheServerToSeeLogsHere
+							: messages.waitingForOutput}
 					</p>
 				</div>
 			{:else}
@@ -949,9 +960,9 @@
 			>
 				<ArrowDown class="size-3" />
 				{#if channel === 'server' && unseenLines > 0}
-					{unseenLines} new {unseenLines === 1 ? 'line' : 'lines'}
+					{messages.newLineCount(unseenLines)}
 				{:else}
-					latest
+					{messages.latestLowercase}
 				{/if}
 			</button>
 		{/if}
@@ -981,8 +992,8 @@
 			type="text"
 			bind:this={inputRef}
 			placeholder={canSend
-				? 'Type a command, ↑ for history'
-				: 'Server must be running to send commands'}
+				? messages.typeACommandForHistory
+				: messages.serverMustBeRunningToSendCommands}
 			bind:value={command}
 			disabled={!canSend}
 			onkeydown={handleInputKeydown}
@@ -1004,7 +1015,10 @@
 						<Sparkles class="size-3.5" />
 					</Button>
 				</Tooltip.Trigger>
-				<Tooltip.Content>Command completion: {completionEnabled ? 'On' : 'Off'}</Tooltip.Content>
+				<Tooltip.Content
+					>{messages.commandCompletion}
+					{completionEnabled ? messages.on : messages.off}</Tooltip.Content
+				>
 			</Tooltip.Root>
 		{/if}
 		<Button
@@ -1015,16 +1029,16 @@
 			class="h-7 shrink-0 gap-1.5 px-2.5 font-mono text-xs text-terminal-foreground/60 hover:bg-terminal-foreground/10 hover:text-terminal-foreground disabled:text-terminal-foreground/20"
 		>
 			<Send class="size-3" />
-			run
+			{messages.runLowercase}
 		</Button>
 	</div>
 </div>
 
 <ConfirmDialog
 	bind:open={clearConfirmOpen}
-	title="Clear the console?"
-	description="This wipes the stored console history for {server.name} on the panel, for everyone viewing it. Log files on disk are not affected."
-	confirmLabel="Clear console"
+	title={messages.clearTheConsole}
+	description={messages.thisWipesTheStoredConsoleHistoryWithName(server.name)}
+	confirmLabel={messages.clearConsole}
 	destructive
 	onConfirm={clearLogs}
 />

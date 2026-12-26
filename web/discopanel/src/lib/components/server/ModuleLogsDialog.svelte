@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onDestroy } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Dialog, DialogContent, DialogHeader, DialogTitle } from '$lib/components/ui/dialog';
@@ -121,7 +122,7 @@
 
 	function clearLogs() {
 		logEntries = [];
-		notify.success('Logs cleared (local only)');
+		notify.success(messages.logsClearedLocalOnly);
 	}
 
 	function downloadLogs() {
@@ -135,7 +136,7 @@
 		a.click();
 		document.body.removeChild(a);
 		URL.revokeObjectURL(url);
-		notify.success('Logs downloaded');
+		notify.success(messages.logsDownloaded);
 	}
 </script>
 
@@ -172,16 +173,16 @@
 
 				<div class="ml-auto flex shrink-0 items-center gap-2">
 					<span class="tabular hidden font-mono text-[11px] text-terminal-foreground/40 sm:inline">
-						{logEntries.length} lines
+						{messages.lineCount(logEntries.length)}
 					</span>
 					<select
 						bind:value={tailLines}
 						onchange={fetchLogs}
-						title="Lines of history to keep"
+						title={messages.linesOfHistoryToKeep}
 						class="h-6 rounded border border-terminal-foreground/10 bg-transparent px-1.5 font-mono text-[11px] text-terminal-foreground/60 focus:outline-none"
 					>
 						{#each TAIL_OPTIONS as option (option)}
-							<option value={option} class="bg-terminal">tail {option}</option>
+							<option value={option} class="bg-terminal">{messages.tail(option)}</option>
 						{/each}
 					</select>
 					<div class="flex items-center gap-0.5 border-l border-terminal-foreground/10 pl-2">
@@ -201,7 +202,7 @@
 									{/if}
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Refresh logs</Tooltip.Content>
+							<Tooltip.Content>{messages.refreshLogs}</Tooltip.Content>
 						</Tooltip.Root>
 						<Tooltip.Root>
 							<Tooltip.Trigger>
@@ -215,7 +216,7 @@
 									<Download class="size-3.5" />
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Download logs</Tooltip.Content>
+							<Tooltip.Content>{messages.downloadLogs}</Tooltip.Content>
 						</Tooltip.Root>
 						<Tooltip.Root>
 							<Tooltip.Trigger>
@@ -229,7 +230,7 @@
 									<Trash2 class="size-3.5" />
 								</Button>
 							</Tooltip.Trigger>
-							<Tooltip.Content>Clear view (local only)</Tooltip.Content>
+							<Tooltip.Content>{messages.clearViewLocalOnly}</Tooltip.Content>
 						</Tooltip.Root>
 					</div>
 					<div class="h-4 w-px bg-terminal-foreground/10"></div>
@@ -255,11 +256,11 @@
 					{#if logEntries.length === 0}
 						<div class="py-8 text-center font-mono text-terminal-foreground/35">
 							{#if module.status === ModuleStatus.STOPPED}
-								No logs available. Start the module to see output.
+								{messages.noLogsAvailableStartTheModuleToSee}
 							{:else if module.status === ModuleStatus.STARTING || module.status === ModuleStatus.CREATING}
-								Waiting for module to start...
+								{messages.waitingForModuleToStart}
 							{:else}
-								No logs available. Try refreshing.
+								{messages.noLogsAvailableTryRefreshing}
 							{/if}
 						</div>
 					{:else}
@@ -279,7 +280,7 @@
 					onclick={jumpToBottom}
 				>
 					<ArrowDown class="size-3" />
-					Follow output
+					{messages.followOutput}
 				</button>
 			{/if}
 		</div>

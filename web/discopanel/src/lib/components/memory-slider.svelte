@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { untrack } from 'svelte';
 	import { Label } from '$lib/components/ui/label';
 	import { Link, Unlink } from '@lucide/svelte';
@@ -21,7 +22,7 @@
 		totalMb = 0,
 		occupiedMb = 0,
 		disabled = false,
-		label = 'Memory',
+		label = messages.memory,
 		dirty = false
 	}: Props = $props();
 
@@ -102,7 +103,7 @@
 
 	function fmtGb(mb: number): string {
 		const gb = Math.round((mb / 1024) * 100) / 100;
-		return `${gb} GB`;
+		return messages.gigabytes(gb);
 	}
 
 	function setContainer(mb: number) {
@@ -237,16 +238,16 @@
 	<div class="flex items-center gap-1.5">
 		<Label class="text-xs font-medium text-muted-foreground">{label}</Label>
 		{#if dirty}
-			<span class="size-1.5 rounded-full bg-status-busy" title="Unsaved change"></span>
+			<span class="size-1.5 rounded-full bg-status-busy" title={messages.unsavedChange}></span>
 		{/if}
 	</div>
 
 	<div class="touch-none select-none {disabled ? 'opacity-50' : ''}">
 		<div class="relative h-8" aria-hidden="true">
 			{#if trackWidth > 0}
-				{@render chip('min', memoryMin, chipX.min, 'Java min', !disabled && unlocked)}
-				{@render chip('max', memoryMax, chipX.max, 'Java max', !disabled && unlocked)}
-				{@render chip('container', memory, chipX.container, 'Server', !disabled)}
+				{@render chip('min', memoryMin, chipX.min, messages.javaMin, !disabled && unlocked)}
+				{@render chip('max', memoryMax, chipX.max, messages.javaMax, !disabled && unlocked)}
+				{@render chip('container', memory, chipX.container, messages.serverLabel, !disabled)}
 			{/if}
 		</div>
 
@@ -278,7 +279,7 @@
 			<button
 				type="button"
 				role="slider"
-				aria-label="Initial Java memory (Xms)"
+				aria-label={messages.initialJavaMemoryXms}
 				aria-valuemin={HEAP_FLOOR}
 				aria-valuemax={memoryMax}
 				aria-valuenow={memoryMin}
@@ -293,13 +294,13 @@
 				onpointerdown={startDrag('min')}
 				onkeydown={handleKeys('min')}
 				disabled={disabled || !unlocked}
-				title="Initial Java memory (Xms) {fmtGb(memoryMin)}"
+				title={messages.initialJavaMemoryXmsWithValue(fmtGb(memoryMin))}
 			></button>
 
 			<button
 				type="button"
 				role="slider"
-				aria-label="Max Java memory (Xmx)"
+				aria-label={messages.maxJavaMemoryXmx}
 				aria-valuemin={HEAP_FLOOR}
 				aria-valuemax={memory}
 				aria-valuenow={memoryMax}
@@ -314,13 +315,13 @@
 				onpointerdown={startDrag('max')}
 				onkeydown={handleKeys('max')}
 				disabled={disabled || !unlocked}
-				title="Max Java memory (Xmx) {fmtGb(memoryMax)}"
+				title={messages.maxJavaMemoryXmxWithValue(fmtGb(memoryMax))}
 			></button>
 
 			<button
 				type="button"
 				role="slider"
-				aria-label="Server memory"
+				aria-label={messages.serverMemory}
 				aria-valuemin={MIN_CONTAINER}
 				aria-valuemax={rangeMax}
 				aria-valuenow={memory}
@@ -334,7 +335,7 @@
 				onpointerdown={startDrag('container')}
 				onkeydown={handleKeys('container')}
 				{disabled}
-				title="Server memory {fmtGb(memory)}"
+				title={messages.serverMemoryWithValue(fmtGb(memory))}
 			></button>
 		</div>
 
@@ -343,7 +344,7 @@
 				0
 			</span>
 			<span class="absolute top-1/2 right-0 -translate-y-1/2 text-[10px] text-muted-foreground/70">
-				{totalMb > 0 ? `${Math.round(rangeMax / 1024)} GB` : fmtGb(rangeMax)}
+				{totalMb > 0 ? messages.gigabytes(Math.round(rangeMax / 1024)) : fmtGb(rangeMax)}
 			</span>
 			{#if trackWidth > 0}
 				<div
@@ -362,10 +363,10 @@
 					onclick={() => setUnlocked(!unlocked)}
 					{disabled}
 					aria-pressed={!unlocked}
-					aria-label="Link Java memory to server memory"
+					aria-label={messages.linkJavaMemoryToServerMemory}
 					title={unlocked
-						? 'Relink Java memory to server memory'
-						: 'Unlink Java memory for manual tuning'}
+						? messages.relinkJavaMemoryToServerMemory
+						: messages.unlinkJavaMemoryForManualTuning}
 				>
 					{#if unlocked}
 						<Unlink class="size-3" />
@@ -380,18 +381,18 @@
 	{#if totalMb > 0 && occupiedMb > 0}
 		{#if overCommitted}
 			<p class="text-[10px] text-status-busy">
-				Sharing {fmtGb(occupiedMb + memory - totalMb)} with other servers
+				{messages.sharingWithOtherServers(fmtGb(occupiedMb + memory - totalMb))}
 			</p>
 		{:else}
 			<p class="text-[10px] text-muted-foreground/80">
-				{fmtGb(occupiedMb)} reserved by other servers
+				{messages.reservedByOtherServers(fmtGb(occupiedMb))}
 			</p>
 		{/if}
 	{/if}
 
 	{#if unlocked}
 		<p class="text-[11px] text-status-busy">
-			Manual sizing can destabilize the server. Relink to restore automatic sizing.
+			{messages.manualSizingCanDestabilizeTheServerRelinkTo}
 		</p>
 	{/if}
 </div>

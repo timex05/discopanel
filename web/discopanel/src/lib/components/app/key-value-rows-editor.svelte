@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Trash2, X } from '@lucide/svelte';
@@ -45,7 +46,7 @@
 					bind:value={row.key}
 					onchange={() => onrowchange?.(row.key)}
 					placeholder={keyPlaceholder}
-					aria-label="{entryLabel} name"
+					aria-label={messages.nameWithEntryLabel(entryLabel)}
 					{disabled}
 					class="h-8 flex-1 font-mono text-xs"
 				/>
@@ -54,7 +55,7 @@
 					bind:value={row.value}
 					onchange={() => onrowchange?.()}
 					placeholder={valuePlaceholder}
-					aria-label="{entryLabel} value"
+					aria-label={messages.valueWithEntryLabel(entryLabel)}
 					{disabled}
 					class="h-8 flex-1 font-mono text-xs"
 				/>
@@ -67,7 +68,7 @@
 					class="size-8 hover:bg-destructive/10 hover:text-destructive"
 				>
 					<X class="size-3" />
-					<span class="sr-only">Remove {entryLabel}</span>
+					<span class="sr-only">{messages.removeEntry(entryLabel)}</span>
 				</Button>
 			</div>
 		{:else}
@@ -76,7 +77,7 @@
 					bind:value={row.key}
 					onchange={() => onrowchange?.(row.key)}
 					placeholder={keyPlaceholder}
-					aria-label="{entryLabel} name"
+					aria-label={messages.nameWithEntryLabel(entryLabel)}
 					{disabled}
 					class="{keyClass} font-mono"
 				/>
@@ -85,7 +86,7 @@
 					bind:value={row.value}
 					onchange={() => onrowchange?.()}
 					placeholder={valuePlaceholder}
-					aria-label="{entryLabel} value"
+					aria-label={messages.valueWithEntryLabel(entryLabel)}
 					{disabled}
 					class="flex-1 font-mono"
 				/>
@@ -97,7 +98,7 @@
 						onclick={() => removeRow(row)}
 					>
 						<Trash2 class="size-4" />
-						<span class="sr-only">Remove {entryLabel}</span>
+						<span class="sr-only">{messages.removeEntry(entryLabel)}</span>
 					</Button>
 				{/if}
 			</div>

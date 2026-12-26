@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+	import { messages } from '$lib/i18n';
 	import type { Snippet } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
@@ -69,13 +70,13 @@
 		onclick={() => page(dir)}
 		disabled={count === 0}
 		tabindex={count > 0 ? 0 : -1}
-		aria-label={dir > 0 ? `Show ${count} more` : `Show ${count} previous`}
+		aria-label={dir > 0 ? messages.showMoreCount(count) : messages.showPreviousCount(count)}
 	>
 		{@render slivers(count)}
 		<span
 			class="shrink-0 text-[10px] leading-none text-muted-foreground transition-colors group-hover:text-foreground"
 		>
-			{count} more
+			{messages.moreCount(count)}
 		</span>
 		{@render slivers(count)}
 	</button>
