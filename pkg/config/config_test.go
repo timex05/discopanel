@@ -59,3 +59,47 @@ func TestAsyncCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPConfig(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.MCP.Enabled || cfg.MCP.ReadOnly || len(cfg.MCP.AllowedOrigins) != 0 {
+			t.Fatalf("unexpected defaults: %+v", cfg.MCP)
+		}
+	})
+
+	t.Run("yaml and env", func(t *testing.T) {
+		t.Setenv("DISCOPANEL_MCP_ENABLED", "true")
+		t.Setenv("DISCOPANEL_MCP_READ_ONLY", "true")
+		t.Setenv("DISCOPANEL_MCP_ALLOWED_ORIGINS", "https://app.example.com/,http://localhost:3000")
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantOrigins := []string{"https://app.example.com", "http://localhost:3000"}
+		if !cfg.MCP.Enabled || !cfg.MCP.ReadOnly || !reflect.DeepEqual(cfg.MCP.AllowedOrigins, wantOrigins) {
+			t.Fatalf("got %+v, want enabled=true read_only=true origins=%v", cfg.MCP, wantOrigins)
+		}
+	})
+
+	t.Run("invalid origin rejected", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("mcp:\n  allowed_origins: ['ftp://bad.example.com']\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatal("expected error for invalid mcp.allowed_origins")
+		}
+	})
+}

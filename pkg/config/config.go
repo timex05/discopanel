@@ -41,6 +41,14 @@ type Config struct {
 	Telemetry   TelemetryConfig   `mapstructure:"telemetry" json:"telemetry"`
 	Support     SupportConfig     `mapstructure:"support" json:"support"`
 	Index       IndexConfig       `mapstructure:"index" json:"index"`
+	MCP         MCPConfig         `mapstructure:"mcp" json:"mcp"`
+}
+
+// Built-in Model Context Protocol server settings
+type MCPConfig struct {
+	Enabled        bool     `mapstructure:"enabled" json:"enabled"`
+	ReadOnly       bool     `mapstructure:"read_only" json:"read_only"`
+	AllowedOrigins []string `mapstructure:"allowed_origins" json:"allowed_origins"`
 }
 
 // Hourly heartbeat settings for discohaus hub
@@ -349,6 +357,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("upload.default_chunk_size", 5*1024*1024)
 	v.SetDefault("upload.max_chunk_size", 10*1024*1024)
 	v.SetDefault("upload.max_upload_size", 0) // Unlimited
+
+	v.SetDefault("mcp.enabled", false)
+	v.SetDefault("mcp.read_only", false)
+	v.SetDefault("mcp.allowed_origins", []string{})
 }
 
 func validateConfig(cfg *Config) error {
@@ -418,6 +430,22 @@ func validateConfig(cfg *Config) error {
 	}
 	if cfg.Proxy.IngressProxyProtocol && len(cfg.Proxy.TrustedProxies) == 0 {
 		return fmt.Errorf("proxy.trusted_proxies must not be empty when proxy.ingress_proxy_protocol is enabled")
+	}
+
+	if len(cfg.MCP.AllowedOrigins) > 0 {
+		normalized := make([]string, 0, len(cfg.MCP.AllowedOrigins))
+		for _, raw := range cfg.MCP.AllowedOrigins {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "" {
+				continue
+			}
+			origin, err := normalizeOrigin("mcp.allowed_origins", trimmed, "")
+			if err != nil {
+				return err
+			}
+			normalized = append(normalized, origin)
+		}
+		cfg.MCP.AllowedOrigins = normalized
 	}
 
 	return nil

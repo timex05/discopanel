@@ -13,11 +13,15 @@ func init() {
 	}
 }
 
-var apiPrefixes = []string{"/api/", "/discopanel.v1.", "/discopanel.agent.", "/grpc.reflection.", "/connect."}
+var apiPrefixes = []string{"/api/", "/mcp/", "/discopanel.v1.", "/discopanel.agent.", "/grpc.reflection.", "/connect."}
 
 func NewFrontendHandler(build fs.FS) http.Handler {
 	files := http.FS(build)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" {
+			http.NotFound(w, r)
+			return
+		}
 		for _, prefix := range apiPrefixes {
 			if strings.HasPrefix(r.URL.Path, prefix) {
 				http.NotFound(w, r)
