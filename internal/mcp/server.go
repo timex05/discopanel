@@ -106,6 +106,7 @@ func (s *Server) serverForRequest(r *http.Request) *sdkmcp.Server {
 	})
 
 	registerCuratedTools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, s.readOnly)
+	registerDocTools(mcpServer)
 	registerAPITools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, s.readOnly)
 	registerResources(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User)
 	return mcpServer
