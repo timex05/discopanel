@@ -35,7 +35,7 @@
 	import { watchModpackUpdates } from '$lib/stores/modpack-updates.svelte';
 	import { runPageRefreshers } from '$lib/stores/refresh';
 	import { authStore, currentUser, canAccessSettings, authEnabled } from '$lib/stores/auth';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		CommandPalette,
 		StatusDot,
@@ -231,22 +231,28 @@
 	// Keep per-user DiscoAI localStorage history isolated per signed-in user
 	$effect(() => {
 		if (sessionKey === null) return;
-		aiChat.syncUser(user?.id ?? 'anonymous');
+		const uid = user?.id ?? 'anonymous';
+		untrack(() => aiChat.syncUser(uid));
 	});
 
 	// Keep DiscoAI aware of the active route, tab, and server
 	$effect(() => {
 		const rawTab = page.url.searchParams.get('tab') ?? undefined;
+		const srv = currentServer;
+		const path = page.url.pathname;
+		const sec = crumb.section;
 		let activeTab = rawTab;
-		if (currentServer && !activeTab) {
+		if (srv && !activeTab) {
 			activeTab = 'overview';
 		}
-		aiContext.syncRoute({
-			pathname: page.url.pathname,
-			section: crumb.section,
-			activeTab,
-			server: currentServer
-		});
+		untrack(() =>
+			aiContext.syncRoute({
+				pathname: path,
+				section: sec,
+				activeTab,
+				server: srv
+			})
+		);
 	});
 
 	// Keyboard shortcut Ctrl+I / Cmd+I to toggle DiscoAI sidebar

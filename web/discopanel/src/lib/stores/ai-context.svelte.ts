@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 import { ServerStatus, ModLoader } from '$lib/proto/discopanel/v1/storage_pb';
 
@@ -61,6 +62,8 @@ function createAIContextStore() {
 	let server = $state<AIServerContext | undefined>(undefined);
 	let activePath = $state<string | undefined>(undefined);
 
+	let lastServerId: string | undefined = undefined;
+
 	function buildServerContext(s: Server | null | undefined): AIServerContext | undefined {
 		if (!s) return undefined;
 		const status = STATUS_NAMES[s.status] ?? 'unknown';
@@ -73,8 +76,7 @@ function createAIContextStore() {
 			mod_loader: loader,
 			players: `${s.playersOnline ?? 0}/${s.maxPlayers ?? 0}`,
 			memory_mb: s.memory || undefined,
-			port: s.port || undefined,
-			active_path: activePath
+			port: s.port || undefined
 		};
 	}
 
@@ -232,15 +234,17 @@ function createAIContextStore() {
 			activeTab?: string;
 			server?: Server | null;
 		}) {
-			const prevServerId = server?.id;
-			pathname = next.pathname;
-			section = next.section;
-			activeTab = next.activeTab;
-			const built = buildServerContext(next.server);
-			if (built?.id !== prevServerId) {
-				activePath = undefined;
-			}
-			server = built;
+			untrack(() => {
+				pathname = next.pathname;
+				section = next.section;
+				activeTab = next.activeTab;
+				const built = buildServerContext(next.server);
+				if (built?.id !== lastServerId) {
+					lastServerId = built?.id;
+					activePath = undefined;
+				}
+				server = built;
+			});
 		},
 		setActivePath(path: string | undefined) {
 			activePath = path || undefined;

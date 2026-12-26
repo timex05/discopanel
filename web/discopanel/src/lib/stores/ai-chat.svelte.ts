@@ -118,7 +118,8 @@ function createAIChatStore() {
 	let status = $state<GetAIStatusResponse | null>(null);
 	let statusLoaded = $state(false);
 
-	let currentUserKey = $state<string>('guest');
+	let currentUserKey = 'guest';
+	let loadedUserKey: string | null = null;
 	let conversations = $state<AIConversation[]>([]);
 	let activeId = $state<string | null>(null);
 	let streaming = $state(false);
@@ -498,10 +499,10 @@ function createAIChatStore() {
 		},
 		syncUser(userId: string | null | undefined) {
 			const nextKey = userId ? `user_${userId}` : 'guest';
-			if (nextKey !== currentUserKey || conversations.length === 0) {
-				this.stop();
-				loadUserConversations(nextKey);
-			}
+			if (nextKey === loadedUserKey) return;
+			loadedUserKey = nextKey;
+			this.stop();
+			loadUserConversations(nextKey);
 		},
 		async refreshStatus() {
 			try {
