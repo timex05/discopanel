@@ -30,8 +30,6 @@
 		ShieldAlert,
 		Wrench,
 		Brain,
-		Compass,
-		Server as ServerIcon,
 		Lock,
 		Copy,
 		Check
@@ -216,9 +214,6 @@
 							</Badge>
 						{/if}
 					</div>
-					{#if status?.model}
-						<p class="truncate font-mono text-[10px] text-muted-foreground">{status.model}</p>
-					{/if}
 				</div>
 			</div>
 
@@ -319,17 +314,7 @@
 				</div>
 			{:else if entries.length === 0}
 				<div class="flex h-full flex-col justify-between gap-6 py-2">
-					<div class="space-y-3 pt-4">
-						<div
-							class="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/8 px-2.5 py-1 text-[11px] font-medium text-primary"
-						>
-							{#if aiContext.server}
-								<ServerIcon class="size-3" />
-							{:else}
-								<Compass class="size-3" />
-							{/if}
-							<span>Aware of: {aiContext.label}</span>
-						</div>
+					<div class="space-y-2.5 pt-4">
 						<h3 class="text-base font-semibold tracking-tight">How can I help?</h3>
 						<p class="text-xs leading-relaxed text-muted-foreground">
 							I can inspect logs, performance reports, files, server properties, mods, tasks,
@@ -338,7 +323,7 @@
 					</div>
 
 					<div class="space-y-2">
-						<p class="text-[11px] font-medium text-muted-foreground">Suggested for this view</p>
+						<p class="text-[11px] font-medium text-muted-foreground">Suggestions</p>
 						<div class="flex flex-col gap-1.5">
 							{#each starterPrompts as sp (sp.label)}
 								<button
@@ -561,20 +546,6 @@
 
 		<!-- Composer footer -->
 		<footer class="shrink-0 border-t bg-muted/15 p-3">
-			<div class="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-				<span class="inline-flex min-w-0 items-center gap-1.5 truncate">
-					{#if aiContext.server}
-						<ServerIcon class="size-3 shrink-0 text-primary" />
-					{:else}
-						<Compass class="size-3 shrink-0 text-primary" />
-					{/if}
-					<span class="truncate">{aiContext.label}</span>
-				</span>
-				{#if aiContext.server?.status}
-					<span class="shrink-0 font-mono text-[10px] capitalize">{aiContext.server.status}</span>
-				{/if}
-			</div>
-
 			<div class="flex items-end gap-2">
 				<Textarea
 					bind:ref={textareaEl}
