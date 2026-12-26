@@ -15,6 +15,7 @@ import (
 	"github.com/discohaus/discopanel/internal/diagnostics"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/internal/lifecycle"
+	"github.com/discohaus/discopanel/internal/mcp"
 	"github.com/discohaus/discopanel/internal/metrics"
 	"github.com/discohaus/discopanel/internal/module"
 	"github.com/discohaus/discopanel/internal/provisioner"
@@ -139,15 +140,18 @@ func NewServer(store *storage.Store, docker *docker.Client, sender *command.Send
 		telemetry:        heartbeat,
 	}
 
-	s.setupHandler()
+	if err := s.setupHandler(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
 // Registers RPC services, HTTP endpoints, and frontend handler
-func (s *Server) setupHandler() {
+func (s *Server) setupHandler() error {
 	mux := http.NewServeMux()
+	rpcMux := http.NewServeMux()
 
-	s.registerServices(mux, s.handlerOptions())
+	s.registerServices(mux, rpcMux, s.handlerOptions())
 
 	// Add reflection for gRPC clients
 	reflector := grpcreflect.NewStaticReflector(
@@ -188,10 +192,20 @@ func (s *Server) setupHandler() {
 
 	mux.HandleFunc("/api/v1/openapi.yaml", handlers.NewOpenAPIHandler(s.log, s.authManager.IsAnyAuthEnabled))
 
+	if s.config.MCP.Enabled {
+		mcpHandler, err := mcp.NewHandler(rpcMux, s.authManager, s.enforcer, &s.config.MCP, s.config.Proxy.TrustedEdge, s.log)
+		if err != nil {
+			return fmt.Errorf("failed to initialize MCP handler: %w", err)
+		}
+		mux.Handle("/mcp", mcpHandler)
+		s.log.Info("MCP server enabled at /mcp (read_only=%v)", s.config.MCP.ReadOnly)
+	}
+
 	s.setupFrontend(mux)
 
 	// Wrap mux with h2c for cleartext HTTP/2
 	s.handler = h2c.NewHandler(mux, &http2.Server{})
+	return nil
 }
 
 // Builds shared Connect interceptors and request size limits
@@ -222,7 +236,12 @@ func (s *Server) readMaxBytes() int {
 }
 
 // Registers all Connect RPC service handlers
-func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOption) {
+func (s *Server) registerServices(mux, rpcMux *http.ServeMux, opts []connect.HandlerOption) {
+	register := func(path string, handler http.Handler) {
+		mux.Handle(path, handler)
+		rpcMux.Handle(path, handler)
+	}
+
 	authService := services.NewAuthService(s.store, s.authManager, s.enforcer, s.oidcHandler, s.moduleManager, s.log)
 	propertiesService := services.NewPropertiesService(s.store, s.config, s.docker, s.lifecycle, s.rec, s.log)
 	fileService := services.NewFileService(s.store, s.docker, s.uploadManager, s.downloadManager, s.rec, s.log)
@@ -238,47 +257,20 @@ func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOpti
 	moduleService := services.NewModuleService(s.store, s.docker, s.moduleManager, s.proxyManager, s.authManager, s.config, s.logStreamer, s.metricsCollector, s.rec, s.log)
 	uploadService := services.NewUploadService(s.uploadManager, s.config, s.log)
 
-	authPath, authHandler := discopanelv1connect.NewAuthServiceHandler(authService, opts...)
-	mux.Handle(authPath, authHandler)
-
-	propertiesPath, propertiesHandler := discopanelv1connect.NewPropertiesServiceHandler(propertiesService, opts...)
-	mux.Handle(propertiesPath, propertiesHandler)
-
-	filePath, fileHandler := discopanelv1connect.NewFileServiceHandler(fileService, opts...)
-	mux.Handle(filePath, fileHandler)
-
-	minecraftPath, minecraftHandler := discopanelv1connect.NewMinecraftServiceHandler(minecraftService, opts...)
-	mux.Handle(minecraftPath, minecraftHandler)
-
-	modPath, modHandler := discopanelv1connect.NewModServiceHandler(modService, opts...)
-	mux.Handle(modPath, modHandler)
-
-	modpackPath, modpackHandler := discopanelv1connect.NewModpackServiceHandler(modpackService, opts...)
-	mux.Handle(modpackPath, modpackHandler)
-
-	proxyPath, proxyHandler := discopanelv1connect.NewProxyServiceHandler(proxyService, opts...)
-	mux.Handle(proxyPath, proxyHandler)
-
-	serverPath, serverHandler := discopanelv1connect.NewServerServiceHandler(serverService, opts...)
-	mux.Handle(serverPath, serverHandler)
-
-	supportPath, supportHandler := discopanelv1connect.NewSupportServiceHandler(supportService, opts...)
-	mux.Handle(supportPath, supportHandler)
-
-	taskPath, taskHandler := discopanelv1connect.NewTaskServiceHandler(taskService, opts...)
-	mux.Handle(taskPath, taskHandler)
-
-	userPath, userHandler := discopanelv1connect.NewUserServiceHandler(userService, opts...)
-	mux.Handle(userPath, userHandler)
-
-	rolePath, roleHandler := discopanelv1connect.NewRoleServiceHandler(roleService, opts...)
-	mux.Handle(rolePath, roleHandler)
-
-	modulePath, moduleHandler := discopanelv1connect.NewModuleServiceHandler(moduleService, opts...)
-	mux.Handle(modulePath, moduleHandler)
-
-	uploadPath, uploadHandler := discopanelv1connect.NewUploadServiceHandler(uploadService, opts...)
-	mux.Handle(uploadPath, uploadHandler)
+	register(discopanelv1connect.NewAuthServiceHandler(authService, opts...))
+	register(discopanelv1connect.NewPropertiesServiceHandler(propertiesService, opts...))
+	register(discopanelv1connect.NewFileServiceHandler(fileService, opts...))
+	register(discopanelv1connect.NewMinecraftServiceHandler(minecraftService, opts...))
+	register(discopanelv1connect.NewModServiceHandler(modService, opts...))
+	register(discopanelv1connect.NewModpackServiceHandler(modpackService, opts...))
+	register(discopanelv1connect.NewProxyServiceHandler(proxyService, opts...))
+	register(discopanelv1connect.NewServerServiceHandler(serverService, opts...))
+	register(discopanelv1connect.NewSupportServiceHandler(supportService, opts...))
+	register(discopanelv1connect.NewTaskServiceHandler(taskService, opts...))
+	register(discopanelv1connect.NewUserServiceHandler(userService, opts...))
+	register(discopanelv1connect.NewRoleServiceHandler(roleService, opts...))
+	register(discopanelv1connect.NewModuleServiceHandler(moduleService, opts...))
+	register(discopanelv1connect.NewUploadServiceHandler(uploadService, opts...))
 
 	// Agent authenticates in-handler because unary interceptors skip streams
 	agentService := services.NewAgentService(s.store, s.agentHub, s.log)

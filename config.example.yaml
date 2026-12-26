@@ -110,6 +110,12 @@ module:
   port_range_max: 8199
   doctor_enabled: true # Built-in Doctor module
 
+# Model Context Protocol (MCP) server configuration
+mcp:
+  enabled: false # Expose Streamable HTTP MCP server at /mcp
+  read_only: false # Restrict MCP tools to read-only operations
+  allowed_origins: [] # Optional cross-origin allowlist for browser-based MCP clients
+
 # Minecraft routing
 proxy:
   enabled: true
