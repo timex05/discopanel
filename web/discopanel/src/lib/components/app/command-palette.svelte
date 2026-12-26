@@ -6,7 +6,8 @@
 		CommandInput,
 		CommandItem,
 		CommandList,
-		CommandSeparator
+		CommandSeparator,
+		CommandShortcut
 	} from '$lib/components/ui/command';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -22,13 +23,16 @@
 		FileText,
 		SunMoon,
 		Play,
-		Square
+		Square,
+		MessageSquarePlus
 	} from '@lucide/svelte';
 	import { activitySortedServers } from '$lib/stores/servers';
 	import { canAccessSettings } from '$lib/stores/auth';
+	import { aiChat } from '$lib/stores/ai-chat.svelte';
 	import { canStart, canStop, statusMeta } from '$lib/server-status';
 	import { runServerAction } from '$lib/server-actions';
 	import StatusDot from './status-dot.svelte';
+	import DiscoAILogo from './disco-ai-logo.svelte';
 
 	let { open = $bindable(false) }: { open?: boolean } = $props();
 
@@ -92,6 +96,32 @@
 						</CommandItem>
 					{/if}
 				{/each}
+			</CommandGroup>
+			<CommandSeparator />
+		{/if}
+		{#if aiChat.available}
+			<CommandGroup heading="DiscoAI">
+				<CommandItem
+					value="discoai assistant chat open toggle ai"
+					keywords={['discoai', 'ai', 'assistant', 'chat']}
+					onSelect={() => run(() => aiChat.toggle())}
+				>
+					<DiscoAILogo variant="mark" class="size-4" />
+					<span>{aiChat.open ? 'Close DiscoAI' : 'Open DiscoAI'}</span>
+					<CommandShortcut>⌘I</CommandShortcut>
+				</CommandItem>
+				<CommandItem
+					value="new discoai chat assistant ai"
+					keywords={['discoai', 'ai', 'new chat', 'assistant']}
+					onSelect={() =>
+						run(() => {
+							aiChat.newChat();
+							aiChat.setOpen(true);
+						})}
+				>
+					<MessageSquarePlus class="size-4 text-primary" />
+					<span>New DiscoAI chat</span>
+				</CommandItem>
 			</CommandGroup>
 			<CommandSeparator />
 		{/if}

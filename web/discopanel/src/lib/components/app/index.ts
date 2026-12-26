@@ -15,6 +15,7 @@ export { default as SectionCard } from './section-card.svelte';
 export { default as MotdText } from './motd-text.svelte';
 export { default as CommandPalette } from './command-palette.svelte';
 export { default as DiscoLogo } from './disco-logo.svelte';
+export { default as DiscoAILogo } from './disco-ai-logo.svelte';
 export { default as CollectionSection } from './collection-section.svelte';
 export { default as EnumSelect } from './enum-select.svelte';
 export { default as LabeledInput } from './labeled-input.svelte';

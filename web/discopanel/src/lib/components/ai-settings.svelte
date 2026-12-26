@@ -7,6 +7,7 @@
 	import { notify } from '$lib/stores/activity.svelte';
 	import { rpcClient, rpcErrorMessage } from '$lib/api/rpc-client';
 	import SettingRow from '$lib/components/app/setting-row.svelte';
+	import DiscoAILogo from '$lib/components/app/disco-ai-logo.svelte';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -22,7 +23,6 @@
 		type AIModelInfo
 	} from '$lib/proto/discopanel/v1/ai_pb';
 	import {
-		Sparkles,
 		Loader2,
 		Check,
 		X,
@@ -255,8 +255,8 @@
 				class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3"
 			>
 				<div class="min-w-0">
-					<h3 class="flex items-center gap-1.5 text-sm font-semibold">
-						<Sparkles class="size-4 text-primary" />
+					<h3 class="flex items-center gap-2 text-sm font-semibold">
+						<DiscoAILogo variant="chip" class="size-5" />
 						DiscoAI assistant
 					</h3>
 					<p class="mt-0.5 text-xs text-muted-foreground">

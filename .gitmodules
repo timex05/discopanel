@@ -1,3 +1,4 @@
 [submodule "identity"]
 	path = identity
-	url = https://github.com/discohaus/identity.git
+	url = https://github.com/timex05/identity.git
+	branch = feat/discoai-icon

@@ -40,6 +40,9 @@ export default defineConfig({
 		__APP_VERSION__: JSON.stringify(getVersion())
 	},
 	server: {
+		fs: {
+			allow: ['../..']
+		},
 		proxy: {
 			'/api': {
 				target: 'http://localhost:8080',

@@ -41,6 +41,7 @@
 		StatusDot,
 		ServerAvatar,
 		DiscoLogo,
+		DiscoAILogo,
 		StatusBar,
 		PwaInstallPrompt
 	} from '$lib/components/app';
@@ -62,8 +63,7 @@
 		ChevronRight,
 		RefreshCcw,
 		Info,
-		WifiOff,
-		Sparkles
+		WifiOff
 	} from '@lucide/svelte';
 	import type { User } from '$lib/proto/discopanel/v1/storage_pb';
 	import type { GetVersionStatusResponse } from '$lib/proto/discopanel/v1/support_pb';
@@ -696,13 +696,15 @@
 								variant={aiChat.open ? 'secondary' : 'outline'}
 								size="sm"
 								class="h-8 shrink-0 gap-1.5 px-2.5 text-xs {aiChat.open
-									? 'border-primary/30 text-primary'
+									? 'border-[#e05fc0]/40 text-foreground'
 									: 'text-foreground'}"
 								onclick={() => aiChat.toggle()}
 								title="Toggle DiscoAI (Ctrl+I)"
 							>
-								<Sparkles class="size-3.5 text-primary" />
-								<span class="hidden sm:inline">DiscoAI</span>
+								<DiscoAILogo variant="chip" class="size-4.5" spotlight={aiChat.streaming} />
+								<span class="hidden font-mono font-bold tracking-tight sm:inline"
+									>disco<span class="text-[#e05fc0]">ai</span></span
+								>
 							</Button>
 						{/if}
 					</div>
