@@ -47,6 +47,13 @@ service AIService {
       action: ACTION_TYPE_READ
     };
   }
+  // Stream a DiscoAI chat turn with live status, reasoning, tool calls, and destructive confirmations
+  rpc Chat(AIChatRequest) returns (stream AIChatEvent) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
 }
 
 message GetAIStatusRequest {}
@@ -133,4 +140,83 @@ message AIToolInfo {
 
 message ListAIToolsResponse {
   repeated AIToolInfo tools = 1;
+}
+
+message AIToolCall {
+  string id = 1;
+  string name = 2;
+  string arguments_json = 3;
+  string extra_content_json = 4;
+}
+
+message AIChatMessage {
+  string role = 1; // "user", "assistant", or "tool"
+  string content = 2;
+  string thinking = 3;
+  repeated AIToolCall tool_calls = 4;
+  string tool_call_id = 5;
+  string tool_name = 6;
+  bool is_error = 7;
+}
+
+message AIServerContext {
+  string id = 1;
+  string name = 2;
+  string status = 3;
+  string mc_version = 4;
+  string mod_loader = 5;
+  string players = 6;
+  int32 memory_mb = 7;
+  int32 port = 8;
+  string active_path = 9;
+}
+
+message AIPageContext {
+  string pathname = 1;
+  string section = 2;
+  string active_tab = 3;
+  AIServerContext server = 4;
+}
+
+message AIResumeDecision {
+  string call_id = 1;
+  bool approved = 2;
+}
+
+message AIChatRequest {
+  repeated AIChatMessage messages = 1;
+  AIPageContext context = 2;
+  AIResumeDecision resume_decision = 3;
+}
+
+enum AIChatEventType {
+  AI_CHAT_EVENT_TYPE_UNSPECIFIED = 0;
+  AI_CHAT_EVENT_TYPE_STATUS = 1;
+  AI_CHAT_EVENT_TYPE_THINKING_DELTA = 2;
+  AI_CHAT_EVENT_TYPE_TEXT_DELTA = 3;
+  AI_CHAT_EVENT_TYPE_ASSISTANT_TURN = 4;
+  AI_CHAT_EVENT_TYPE_TOOL_START = 5;
+  AI_CHAT_EVENT_TYPE_TOOL_RESULT = 6;
+  AI_CHAT_EVENT_TYPE_APPROVAL_REQUIRED = 7;
+  AI_CHAT_EVENT_TYPE_ERROR = 8;
+  AI_CHAT_EVENT_TYPE_DONE = 9;
+  AI_CHAT_EVENT_TYPE_KEEPALIVE = 10;
+}
+
+message AIChatEvent {
+  AIChatEventType type = 1;
+  string text = 2;
+  string call_id = 3;
+  string name = 4;
+  string title = 5;
+  string arguments_json = 6;
+  string result = 7;
+  bool is_error = 8;
+  bool mutated = 9;
+  bool destructive = 10;
+  int64 duration_ms = 11;
+  repeated AIToolCall tool_calls = 12;
+  int32 step = 13;
+  string status = 14;
+  string message = 15;
 }

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/discohaus/discopanel/internal/auth"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/mcp"
@@ -20,9 +21,7 @@ import (
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 )
 
-const maxChatRequestBytes = 2 << 20 // 2 MiB
-
-// Manager coordinates DiscoAI configuration, LLM providers, MCP sessions, and SSE chat streaming.
+// Manager coordinates DiscoAI configuration, LLM providers, MCP sessions, and ConnectRPC chat streaming.
 type Manager struct {
 	settings    *SettingsStore
 	bridge      *mcp.Bridge
@@ -300,126 +299,213 @@ func toAIConfigProto(cfg Settings) *v1.GetAIConfigResponse {
 	}
 }
 
-// ChatHandler returns the HTTP SSE handler for POST /api/v1/ai/chat.
-func (m *Manager) ChatHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", http.MethodPost)
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-			return
-		}
+// StreamChatProto authenticates, enforces RBAC, and streams a DiscoAI turn over ConnectRPC.
+func (m *Manager) StreamChatProto(
+	ctx context.Context,
+	authHeader string,
+	remoteAddr string,
+	req *v1.AIChatRequest,
+	send func(*v1.AIChatEvent) error,
+) error {
+	user, err := m.authManager.AuthenticateFromHeader(ctx, authHeader)
+	if err != nil {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized"))
+	}
 
-		authHeader := r.Header.Get("Authorization")
-		user, err := m.authManager.AuthenticateFromHeader(r.Context(), authHeader)
-		if err != nil {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
+	if !m.CanUse(user) {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("your role does not have permission to use DiscoAI"))
+	}
 
-		if !m.CanUse(user) {
-			writeJSONError(w, http.StatusForbidden, "your role does not have permission to use DiscoAI")
-			return
-		}
+	cfg := m.settings.Get(ctx)
+	if !cfg.Enabled {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is disabled by an administrator"))
+	}
+	if !cfg.IsConfigured() {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is not configured yet"))
+	}
 
-		cfg := m.settings.Get(r.Context())
-		if !cfg.Enabled {
-			writeJSONError(w, http.StatusServiceUnavailable, "DiscoAI is disabled by an administrator")
-			return
-		}
-		if !cfg.IsConfigured() {
-			writeJSONError(w, http.StatusServiceUnavailable, "DiscoAI is not configured yet")
-			return
-		}
+	if req == nil || len(req.Messages) == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("messages must not be empty"))
+	}
 
-		r.Body = http.MaxBytesReader(w, r.Body, maxChatRequestBytes)
-		var req RunRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, http.StatusBadRequest, "invalid chat request payload")
-			return
-		}
-		if len(req.Messages) == 0 {
-			writeJSONError(w, http.StatusBadRequest, "messages must not be empty")
-			return
-		}
+	provider, err := m.newProvider(cfg)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
 
-		provider, err := m.newProvider(cfg)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
+	var sendMu sync.Mutex
+	sendProto := func(ev *v1.AIChatEvent) error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		return send(ev)
+	}
 
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache, no-transform")
-		w.Header().Set("Connection", "keep-alive")
-		w.Header().Set("X-Accel-Buffering", "no")
-		w.WriteHeader(http.StatusOK)
+	emit := func(ev Event) error {
+		return sendProto(toProtoChatEvent(ev))
+	}
 
-		rc := http.NewResponseController(w)
-		_ = rc.Flush()
-
-		var writeMu sync.Mutex
-		emit := func(ev Event) error {
-			b, err := json.Marshal(ev)
-			if err != nil {
-				return err
-			}
-			writeMu.Lock()
-			defer writeMu.Unlock()
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
-				return err
-			}
-			_ = rc.Flush()
-			return nil
-		}
-
-		// Keep SSE connections alive across proxies while reasoning models think
-		stopKeepalive := make(chan struct{})
-		defer close(stopKeepalive)
-		go func() {
-			ticker := time.NewTicker(15 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-stopKeepalive:
+	// Keep streaming connections alive across reverse proxies while reasoning models think.
+	stopKeepalive := make(chan struct{})
+	defer close(stopKeepalive)
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopKeepalive:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := sendProto(&v1.AIChatEvent{Type: v1.AIChatEventType_AI_CHAT_EVENT_TYPE_KEEPALIVE}); err != nil {
 					return
-				case <-r.Context().Done():
-					return
-				case <-ticker.C:
-					writeMu.Lock()
-					_, err := fmt.Fprint(w, ": keepalive\n\n")
-					if err == nil {
-						_ = rc.Flush()
-					}
-					writeMu.Unlock()
-					if err != nil {
-						return
-					}
 				}
 			}
-		}()
-
-		caller := mcp.Caller{
-			User:       user,
-			AuthHeader: authHeader,
-			RemoteAddr: r.RemoteAddr,
 		}
+	}()
 
-		if err := RunAgent(r.Context(), provider, m.bridge, caller, cfg, req, emit); err != nil {
-			if errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "context canceled") {
-				return
-			}
-			if m.log != nil {
-				m.log.Warn("DiscoAI chat error for user %s: %v", user.Username, err)
-			}
-			_ = emit(Event{Type: "error", Message: err.Error()})
-			_ = emit(Event{Type: "done", Status: "error"})
+	caller := mcp.Caller{
+		User:       user,
+		AuthHeader: authHeader,
+		RemoteAddr: remoteAddr,
+	}
+
+	if err := RunAgent(ctx, provider, m.bridge, caller, cfg, fromProtoChatRequest(req), emit); err != nil {
+		if errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "context canceled") {
+			return nil
 		}
-	})
+		if m.log != nil {
+			m.log.Warn("DiscoAI chat error for user %s: %v", user.Username, err)
+		}
+		_ = emit(Event{Type: "error", Message: err.Error()})
+		_ = emit(Event{Type: "done", Status: "error"})
+	}
+	return nil
 }
 
-func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+func fromProtoChatRequest(req *v1.AIChatRequest) RunRequest {
+	msgs := make([]Message, 0, len(req.Messages))
+	for _, m := range req.Messages {
+		if m == nil {
+			continue
+		}
+		msg := Message{
+			Role:       m.Role,
+			Content:    m.Content,
+			Thinking:   m.Thinking,
+			ToolCallID: m.ToolCallId,
+			ToolName:   m.ToolName,
+			IsError:    m.IsError,
+		}
+		if len(m.ToolCalls) > 0 {
+			tcs := make([]ToolCall, 0, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				if tc == nil {
+					continue
+				}
+				args := strings.TrimSpace(tc.ArgumentsJson)
+				if args == "" || !json.Valid([]byte(args)) {
+					args = "{}"
+				}
+				var extra json.RawMessage
+				if rawExtra := strings.TrimSpace(tc.ExtraContentJson); rawExtra != "" && json.Valid([]byte(rawExtra)) {
+					extra = json.RawMessage(rawExtra)
+				}
+				tcs = append(tcs, ToolCall{
+					ID:           tc.Id,
+					Name:         tc.Name,
+					Arguments:    json.RawMessage(args),
+					ExtraContent: extra,
+				})
+			}
+			msg.ToolCalls = tcs
+		}
+		msgs = append(msgs, msg)
+	}
+
+	out := RunRequest{Messages: msgs}
+	if req.Context != nil {
+		pc := &PageContext{
+			Pathname:  req.Context.Pathname,
+			Section:   req.Context.Section,
+			ActiveTab: req.Context.ActiveTab,
+		}
+		if s := req.Context.Server; s != nil {
+			pc.Server = &ServerContext{
+				ID:         s.Id,
+				Name:       s.Name,
+				Status:     s.Status,
+				MCVersion:  s.McVersion,
+				ModLoader:  s.ModLoader,
+				Players:    s.Players,
+				MemoryMB:   s.MemoryMb,
+				Port:       s.Port,
+				ActivePath: s.ActivePath,
+			}
+		}
+		out.Context = pc
+	}
+	if req.ResumeDecision != nil && req.ResumeDecision.CallId != "" {
+		out.ResumeDecision = &ResumeDecision{
+			CallID:   req.ResumeDecision.CallId,
+			Approved: req.ResumeDecision.Approved,
+		}
+	}
+	return out
+}
+
+func toProtoChatEvent(ev Event) *v1.AIChatEvent {
+	var evType v1.AIChatEventType
+	switch ev.Type {
+	case "status":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_STATUS
+	case "thinking_delta":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_THINKING_DELTA
+	case "text_delta":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TEXT_DELTA
+	case "assistant_turn":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_ASSISTANT_TURN
+	case "tool_start":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TOOL_START
+	case "tool_result":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TOOL_RESULT
+	case "approval_required":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_APPROVAL_REQUIRED
+	case "error":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_ERROR
+	case "done":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_DONE
+	case "keepalive":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_KEEPALIVE
+	}
+
+	protoEv := &v1.AIChatEvent{
+		Type:          evType,
+		Text:          ev.Text,
+		CallId:        ev.CallID,
+		Name:          ev.Name,
+		Title:         ev.Title,
+		ArgumentsJson: string(ev.Arguments),
+		Result:        ev.Result,
+		IsError:       ev.IsError,
+		Mutated:       ev.Mutated,
+		Destructive:   ev.Destructive,
+		DurationMs:    ev.DurationMs,
+		Step:          int32(ev.Step),
+		Status:        ev.Status,
+		Message:       ev.Message,
+	}
+	if len(ev.ToolCalls) > 0 {
+		tcs := make([]*v1.AIToolCall, 0, len(ev.ToolCalls))
+		for _, tc := range ev.ToolCalls {
+			tcs = append(tcs, &v1.AIToolCall{
+				Id:               tc.ID,
+				Name:             tc.Name,
+				ArgumentsJson:    string(tc.Arguments),
+				ExtraContentJson: string(tc.ExtraContent),
+			})
+		}
+		protoEv.ToolCalls = tcs
+	}
+	return protoEv
 }

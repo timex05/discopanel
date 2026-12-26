@@ -1,8 +1,6 @@
 package ai_test
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -384,13 +382,20 @@ func TestAgentLoopWithInMemoryMCP(t *testing.T) {
 	})
 }
 
-func TestChatHandlerAuthAndRBAC(t *testing.T) {
+func TestChatStreamRPCAuthAndRBAC(t *testing.T) {
 	env := newAITestEnv(t)
 	env.manager.SetProviderFactory(func(ai.Settings) (ai.Provider, error) {
 		return &scriptedProvider{
 			turns: []*ai.AssistantTurn{{Text: "Hello from DiscoAI!"}},
 		}, nil
 	})
+
+	// Mount AIService over ConnectRPC HTTP/1.1 test server
+	mux := http.NewServeMux()
+	mux.Handle(discopanelv1connect.NewAIServiceHandler(services.NewAIService(env.manager, logger.New())))
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	client := discopanelv1connect.NewAIServiceClient(ts.Client(), ts.URL)
 
 	// Create a custom role without RESOURCE_TYPE_AI
 	ctx := context.Background()
@@ -405,56 +410,62 @@ func TestChatHandlerAuthAndRBAC(t *testing.T) {
 
 	_, noAITok := env.seedUser(t, "blocked-user", "noai")
 	_, okTok := env.seedUser(t, "allowed-user", "user")
-	handler := env.manager.ChatHandler()
 
-	// 401 without token
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/chat", bytes.NewBufferString(`{"messages":[{"role":"user","content":"hi"}]}`))
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
-	}
-
-	// 403 for role lacking ai:read
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/ai/chat", bytes.NewBufferString(`{"messages":[{"role":"user","content":"hi"}]}`))
-	req.Header.Set("Authorization", "Bearer "+noAITok)
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("role without ai:read status = %d, want 403", rec.Code)
+	chatReq := func(tok string) *connect.Request[v1.AIChatRequest] {
+		r := connect.NewRequest(&v1.AIChatRequest{
+			Messages: []*v1.AIChatMessage{{Role: "user", Content: "hi"}},
+		})
+		if tok != "" {
+			r.Header().Set("Authorization", "Bearer "+tok)
+		}
+		return r
 	}
 
-	// 200 SSE stream for user role (has default ai:read)
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/ai/chat", bytes.NewBufferString(`{"messages":[{"role":"user","content":"hi"}]}`))
-	req.Header.Set("Authorization", "Bearer "+okTok)
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("allowed user status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	// Unauthenticated without token
+	if stream, err := client.Chat(ctx, chatReq("")); err == nil {
+		for stream.Receive() {
+		}
+		if connect.CodeOf(stream.Err()) != connect.CodeUnauthenticated {
+			t.Fatalf("unauthenticated code = %v, want CodeUnauthenticated", connect.CodeOf(stream.Err()))
+		}
+		_ = stream.Close()
+	} else if connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("unauthenticated code = %v, want CodeUnauthenticated", connect.CodeOf(err))
 	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Fatalf("Content-Type = %q, want text/event-stream", ct)
+
+	// PermissionDenied for role lacking ai:read
+	if stream, err := client.Chat(ctx, chatReq(noAITok)); err == nil {
+		for stream.Receive() {
+		}
+		if connect.CodeOf(stream.Err()) != connect.CodePermissionDenied {
+			t.Fatalf("role without ai:read code = %v, want CodePermissionDenied", connect.CodeOf(stream.Err()))
+		}
+		_ = stream.Close()
+	} else if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("role without ai:read code = %v, want CodePermissionDenied", connect.CodeOf(err))
 	}
+
+	// Streaming response succeeds for user role (has default ai:read)
+	stream, err := client.Chat(ctx, chatReq(okTok))
+	if err != nil {
+		t.Fatalf("allowed user Chat failed: %v", err)
+	}
+	defer stream.Close()
 
 	var sawHello, sawDone bool
-	sc := bufio.NewScanner(rec.Body)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		var ev ai.Event
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data:")), &ev); err != nil {
-			t.Fatalf("invalid SSE JSON: %v", err)
-		}
-		if ev.Type == "text_delta" && ev.Text == "Hello from DiscoAI!" {
+	for stream.Receive() {
+		ev := stream.Msg()
+		if ev.Type == v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TEXT_DELTA && ev.Text == "Hello from DiscoAI!" {
 			sawHello = true
 		}
-		if ev.Type == "done" && ev.Status == "completed" {
+		if ev.Type == v1.AIChatEventType_AI_CHAT_EVENT_TYPE_DONE && ev.Status == "completed" {
 			sawDone = true
 		}
 	}
+	if err := stream.Err(); err != nil {
+		t.Fatalf("stream error: %v", err)
+	}
 	if !sawHello || !sawDone {
-		t.Fatalf("missing expected SSE events: sawHello=%v sawDone=%v", sawHello, sawDone)
+		t.Fatalf("missing expected ChatEvent messages: sawHello=%v sawDone=%v", sawHello, sawDone)
 	}
 }
