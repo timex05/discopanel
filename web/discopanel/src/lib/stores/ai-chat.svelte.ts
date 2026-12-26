@@ -10,6 +10,7 @@ export interface AIToolCallWire {
 	id: string;
 	name: string;
 	arguments: unknown;
+	extra_content?: unknown;
 }
 
 export interface AIToolExecution {

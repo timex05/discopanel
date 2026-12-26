@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -172,6 +173,76 @@ func TestOpenAIProviderStreaming(t *testing.T) {
 	}
 }
 
+func TestOpenAIProviderGeminiThoughtSignatureAndParallelCalls(t *testing.T) {
+	var seenRound2Body map[string]any
+	round := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		round++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if round == 1 {
+			// Gemini OpenAI-compat omits "index" on tool_calls and attaches extra_content.google.thought_signature
+			_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"id":"call_a","type":"function","extra_content":{"google":{"thought_signature":"SIG_A"}},"function":{"name":"list_servers","arguments":"{}"}},{"id":"call_b","type":"function","extra_content":{"google":{"thought_signature":"SIG_B"}},"function":{"name":"get_proxy_status","arguments":"{}"}}]}}]}` + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&seenRound2Body); err != nil {
+			t.Errorf("failed to decode round 2 request: %v", err)
+		}
+		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"All good."}}]}` + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	provider, err := NewProvider(Settings{
+		Provider: ProviderOpenAI,
+		BaseURL:  srv.URL,
+		APIKey:   "gemini-key",
+		Model:    "models/gemini-4-helium",
+	}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	turn1, err := provider.StreamChat(context.Background(), ChatRequest{
+		Model:    "models/gemini-4-helium",
+		Messages: []Message{{Role: "user", Content: "check both"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("round 1 failed: %v", err)
+	}
+	if len(turn1.ToolCalls) != 2 {
+		t.Fatalf("got %d tool calls, want 2: %+v", len(turn1.ToolCalls), turn1.ToolCalls)
+	}
+	if turn1.ToolCalls[0].Name != "list_servers" || !strings.Contains(string(turn1.ToolCalls[0].ExtraContent), "SIG_A") {
+		t.Fatalf("unexpected tool call 0: %+v", turn1.ToolCalls[0])
+	}
+	if turn1.ToolCalls[1].Name != "get_proxy_status" || !strings.Contains(string(turn1.ToolCalls[1].ExtraContent), "SIG_B") {
+		t.Fatalf("unexpected tool call 1: %+v", turn1.ToolCalls[1])
+	}
+
+	// Round 2 must echo extra_content back verbatim on the assistant tool_calls
+	turn2, err := provider.StreamChat(context.Background(), ChatRequest{
+		Model: "models/gemini-4-helium",
+		Messages: []Message{
+			{Role: "user", Content: "check both"},
+			{Role: "assistant", ToolCalls: turn1.ToolCalls},
+			{Role: "tool", ToolCallID: "call_a", Content: `{"servers":[]}`},
+			{Role: "tool", ToolCallID: "call_b", Content: `{"enabled":true}`},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("round 2 failed: %v", err)
+	}
+	if turn2.Text != "All good." {
+		t.Fatalf("unexpected round 2 text: %q", turn2.Text)
+	}
+
+	rawRound2, _ := json.Marshal(seenRound2Body)
+	if !strings.Contains(string(rawRound2), `"thought_signature":"SIG_A"`) || !strings.Contains(string(rawRound2), `"thought_signature":"SIG_B"`) {
+		t.Fatalf("round 2 request did not preserve thought_signature: %s", rawRound2)
+	}
+}
+
 func TestAnthropicProviderStreaming(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "ant-key" {
@@ -186,17 +257,22 @@ func TestAnthropicProviderStreaming(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[{"id":"claude-sonnet-4-20250514","display_name":"Claude Sonnet 4"}]}`))
 		case "/v1/messages":
 			w.Header().Set("Content-Type", "text/event-stream")
-			chunks := []string{
-				`{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}`,
-				`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Inspecting logs."}}`,
-				`{"type":"content_block_start","index":1,"content_block":{"type":"text"}}`,
-				`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Fetching now."}}`,
-				`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_server_logs"}}`,
-				`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"id\":\"srv-1\","}}`,
-				`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"tail\":50}"}}`,
+			events := [][2]string{
+				{"message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}`},
+				{"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`},
+				{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Inspecting logs."}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":0}`},
+				{"content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`},
+				{"content_block_delta", `{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Fetching now."}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":1}`},
+				{"content_block_start", `{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_server_logs","input":{}}}`},
+				{"content_block_delta", `{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"id\":\"srv-1\","}}`},
+				{"content_block_delta", `{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"tail\":50}"}}`},
+				{"content_block_stop", `{"type":"content_block_stop","index":2}`},
+				{"message_stop", `{"type":"message_stop"}`},
 			}
-			for _, c := range chunks {
-				_, _ = fmt.Fprintf(w, "data: %s\n\n", c)
+			for _, ev := range events {
+				_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev[0], ev[1])
 			}
 		default:
 			http.NotFound(w, r)

@@ -1,75 +1,64 @@
 package ai
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
+
+	anthropic "github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-const anthropicAPIVersion = "2023-06-01"
-
 type anthropicProvider struct {
-	baseURL string
-	apiKey  string
-	client  *http.Client
+	client anthropic.Client
 }
 
-func (p *anthropicProvider) endpoint(path string) string {
-	base := strings.TrimRight(p.baseURL, "/")
-	if strings.HasSuffix(base, "/v1") && strings.HasPrefix(path, "/v1/") {
-		return base + strings.TrimPrefix(path, "/v1")
+func newAnthropicProvider(baseURL, apiKey string, httpClient *http.Client) *anthropicProvider {
+	cleanBase := strings.TrimRight(baseURL, "/")
+	cleanBase = strings.TrimSuffix(cleanBase, "/v1")
+	opts := []option.RequestOption{
+		option.WithBaseURL(cleanBase),
+		option.WithHTTPClient(httpClient),
+		option.WithMaxRetries(1),
 	}
-	return base + path
+	if apiKey != "" {
+		opts = append(opts, option.WithAPIKey(apiKey))
+	} else {
+		opts = append(opts, option.WithAPIKey(""))
+	}
+	return &anthropicProvider{
+		client: anthropic.NewClient(opts...),
+	}
 }
 
 func (p *anthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onDelta func(StreamDelta) error) (*AssistantTurn, error) {
-	msgs := make([]map[string]any, 0, len(req.Messages))
+	msgs := make([]anthropic.MessageParam, 0, len(req.Messages))
 
-	// Anthropic requires consecutive tool_result blocks to be grouped in one user message.
-	var pendingToolResults []map[string]any
+	// Anthropic requires consecutive tool_result blocks to be grouped inside one user message.
+	var pendingToolResults []anthropic.ContentBlockParamUnion
 	flushToolResults := func() {
 		if len(pendingToolResults) == 0 {
 			return
 		}
-		msgs = append(msgs, map[string]any{
-			"role":    "user",
-			"content": pendingToolResults,
-		})
+		msgs = append(msgs, anthropic.NewUserMessage(pendingToolResults...))
 		pendingToolResults = nil
 	}
 
 	for _, m := range req.Messages {
 		switch m.Role {
 		case "tool":
-			block := map[string]any{
-				"type":        "tool_result",
-				"tool_use_id": m.ToolCallID,
-				"content":     m.Content,
-			}
-			if m.IsError {
-				block["is_error"] = true
-			}
-			pendingToolResults = append(pendingToolResults, block)
+			pendingToolResults = append(pendingToolResults, anthropic.NewToolResultBlock(m.ToolCallID, m.Content, m.IsError))
 		case "user":
 			flushToolResults()
-			msgs = append(msgs, map[string]any{
-				"role":    "user",
-				"content": m.Content,
-			})
+			msgs = append(msgs, anthropic.NewUserMessage(anthropic.NewTextBlock(m.Content)))
 		case "assistant":
 			flushToolResults()
-			blocks := make([]map[string]any, 0, len(m.ToolCalls)+1)
+			blocks := make([]anthropic.ContentBlockParamUnion, 0, len(m.ToolCalls)+1)
 			if m.Content != "" {
-				blocks = append(blocks, map[string]any{
-					"type": "text",
-					"text": m.Content,
-				})
+				blocks = append(blocks, anthropic.NewTextBlock(m.Content))
 			}
 			for _, tc := range m.ToolCalls {
 				var input any = map[string]any{}
@@ -79,194 +68,108 @@ func (p *anthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onD
 						input = obj
 					}
 				}
-				blocks = append(blocks, map[string]any{
-					"type":  "tool_use",
-					"id":    tc.ID,
-					"name":  tc.Name,
-					"input": input,
-				})
+				blocks = append(blocks, anthropic.NewToolUseBlock(tc.ID, input, tc.Name))
 			}
 			if len(blocks) == 0 {
-				blocks = append(blocks, map[string]any{"type": "text", "text": ""})
+				blocks = append(blocks, anthropic.NewTextBlock(""))
 			}
-			msgs = append(msgs, map[string]any{
-				"role":    "assistant",
-				"content": blocks,
-			})
+			msgs = append(msgs, anthropic.NewAssistantMessage(blocks...))
 		}
 	}
 	flushToolResults()
 
-	payload := map[string]any{
-		"model":      req.Model,
-		"max_tokens": 4096,
-		"messages":   msgs,
-		"stream":     true,
+	params := anthropic.MessageNewParams{
+		Model:     anthropic.Model(req.Model),
+		MaxTokens: 4096,
+		Messages:  msgs,
 	}
 	if strings.TrimSpace(req.System) != "" {
-		payload["system"] = req.System
+		params.System = []anthropic.TextBlockParam{{Text: req.System}}
 	}
 	if len(req.Tools) > 0 {
-		tools := make([]map[string]any, 0, len(req.Tools))
+		tools := make([]anthropic.ToolUnionParam, 0, len(req.Tools))
 		for _, t := range req.Tools {
-			tools = append(tools, map[string]any{
-				"name":         t.Name,
-				"description":  t.Description,
-				"input_schema": normalizeToolSchema(t.InputSchema),
-			})
+			schema := normalizeToolSchema(t.InputSchema)
+			inputSchema := anthropic.ToolInputSchemaParam{
+				Properties: schema["properties"],
+			}
+			if reqFields, ok := schema["required"].([]string); ok && len(reqFields) > 0 {
+				inputSchema.Required = reqFields
+			} else if reqAny, ok := schema["required"].([]any); ok && len(reqAny) > 0 {
+				reqStrs := make([]string, 0, len(reqAny))
+				for _, r := range reqAny {
+					if s, ok := r.(string); ok {
+						reqStrs = append(reqStrs, s)
+					}
+				}
+				inputSchema.Required = reqStrs
+			}
+			toolParam := anthropic.ToolParam{
+				Name:        t.Name,
+				Description: anthropic.String(t.Description),
+				InputSchema: inputSchema,
+			}
+			tools = append(tools, anthropic.ToolUnionParam{OfTool: &toolParam})
 		}
-		payload["tools"] = tools
+		params.Tools = tools
 	}
 
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal Anthropic request: %w", err)
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint("/v1/messages"), bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Anthropic request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
-	httpReq.Header.Set("anthropic-version", anthropicAPIVersion)
-	if p.apiKey != "" {
-		httpReq.Header.Set("x-api-key", p.apiKey)
-	}
-
-	resp, err := p.client.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("Anthropic request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return nil, fmt.Errorf("Anthropic returned HTTP %d: %s", resp.StatusCode, extractProviderError(errBody))
-	}
-
-	type accBlock struct {
-		blockType string
-		id        string
-		name      string
-		inputBuf  strings.Builder
-		rawInput  json.RawMessage
-	}
+	stream := p.client.Messages.NewStreaming(ctx, params)
+	defer stream.Close()
 
 	var (
+		message     anthropic.Message
 		textBuf     strings.Builder
 		thinkingBuf strings.Builder
-		blocks      = make(map[int]*accBlock)
-		blockOrder  []int
 	)
 
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" {
-			continue
+	for stream.Next() {
+		ev := stream.Current()
+		if err := message.Accumulate(ev); err != nil {
+			return nil, fmt.Errorf("failed to accumulate Anthropic stream: %w", err)
 		}
 
-		var ev struct {
-			Type  string `json:"type"`
-			Index int    `json:"index"`
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error,omitempty"`
-			ContentBlock *struct {
-				Type  string          `json:"type"`
-				ID    string          `json:"id"`
-				Name  string          `json:"name"`
-				Input json.RawMessage `json:"input"`
-			} `json:"content_block,omitempty"`
-			Delta *struct {
-				Type        string `json:"type"`
-				Text        string `json:"text"`
-				Thinking    string `json:"thinking"`
-				PartialJSON string `json:"partial_json"`
-			} `json:"delta,omitempty"`
-		}
-		if err := json.Unmarshal([]byte(data), &ev); err != nil {
-			continue
-		}
-
-		switch ev.Type {
-		case "error":
-			if ev.Error != nil && ev.Error.Message != "" {
-				return nil, fmt.Errorf("Anthropic stream error: %s", ev.Error.Message)
-			}
-			return nil, fmt.Errorf("Anthropic stream error")
-		case "content_block_start":
-			if ev.ContentBlock == nil {
-				continue
-			}
-			blk := &accBlock{
-				blockType: ev.ContentBlock.Type,
-				id:        ev.ContentBlock.ID,
-				name:      ev.ContentBlock.Name,
-				rawInput:  ev.ContentBlock.Input,
-			}
-			blocks[ev.Index] = blk
-			blockOrder = append(blockOrder, ev.Index)
-		case "content_block_delta":
-			if ev.Delta == nil {
-				continue
-			}
-			switch ev.Delta.Type {
-			case "text_delta":
-				if ev.Delta.Text != "" {
-					textBuf.WriteString(ev.Delta.Text)
+		switch event := ev.AsAny().(type) {
+		case anthropic.ContentBlockDeltaEvent:
+			switch delta := event.Delta.AsAny().(type) {
+			case anthropic.TextDelta:
+				if delta.Text != "" {
+					textBuf.WriteString(delta.Text)
 					if onDelta != nil {
-						if err := onDelta(StreamDelta{Text: ev.Delta.Text}); err != nil {
+						if err := onDelta(StreamDelta{Text: delta.Text}); err != nil {
 							return nil, err
 						}
 					}
 				}
-			case "thinking_delta":
-				if ev.Delta.Thinking != "" {
-					thinkingBuf.WriteString(ev.Delta.Thinking)
+			case anthropic.ThinkingDelta:
+				if delta.Thinking != "" {
+					thinkingBuf.WriteString(delta.Thinking)
 					if onDelta != nil {
-						if err := onDelta(StreamDelta{Thinking: ev.Delta.Thinking}); err != nil {
+						if err := onDelta(StreamDelta{Thinking: delta.Thinking}); err != nil {
 							return nil, err
 						}
 					}
 				}
-			case "input_json_delta":
-				if blk, ok := blocks[ev.Index]; ok {
-					blk.inputBuf.WriteString(ev.Delta.PartialJSON)
-				}
 			}
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("Anthropic stream read failed: %w", err)
+	if err := stream.Err(); err != nil {
+		return nil, fmt.Errorf("Anthropic stream failed: %w", err)
 	}
 
-	sort.Ints(blockOrder)
 	var toolCalls []ToolCall
-	for _, idx := range blockOrder {
-		blk := blocks[idx]
-		if blk.blockType != "tool_use" {
-			continue
+	for _, blk := range message.Content {
+		if tu, ok := blk.AsAny().(anthropic.ToolUseBlock); ok {
+			rawArgs := strings.TrimSpace(string(tu.Input))
+			if rawArgs == "" || !json.Valid([]byte(rawArgs)) {
+				rawArgs = "{}"
+			}
+			toolCalls = append(toolCalls, ToolCall{
+				ID:        tu.ID,
+				Name:      tu.Name,
+				Arguments: json.RawMessage(rawArgs),
+			})
 		}
-		rawArgs := strings.TrimSpace(blk.inputBuf.String())
-		if rawArgs == "" && len(blk.rawInput) > 0 {
-			rawArgs = strings.TrimSpace(string(blk.rawInput))
-		}
-		if rawArgs == "" || !json.Valid([]byte(rawArgs)) {
-			rawArgs = "{}"
-		}
-		toolCalls = append(toolCalls, ToolCall{
-			ID:        blk.id,
-			Name:      blk.name,
-			Arguments: json.RawMessage(rawArgs),
-		})
 	}
 
 	return &AssistantTurn{
@@ -277,41 +180,13 @@ func (p *anthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onD
 }
 
 func (p *anthropicProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, p.endpoint("/v1/models"), nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create Anthropic models request: %w", err)
-	}
-	httpReq.Header.Set("anthropic-version", anthropicAPIVersion)
-	if p.apiKey != "" {
-		httpReq.Header.Set("x-api-key", p.apiKey)
-	}
-
-	resp, err := p.client.Do(httpReq)
+	page, err := p.client.Models.List(ctx, anthropic.ModelListParams{}, option.WithMaxRetries(0))
 	if err != nil {
 		return nil, fmt.Errorf("failed to query Anthropic models: %w", err)
 	}
-	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read Anthropic models response: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Anthropic returned HTTP %d: %s", resp.StatusCode, extractProviderError(body))
-	}
-
-	var parsed struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("failed to decode Anthropic models response: %w", err)
-	}
-
-	out := make([]ModelInfo, 0, len(parsed.Data))
-	for _, m := range parsed.Data {
+	out := make([]ModelInfo, 0, len(page.Data))
+	for _, m := range page.Data {
 		id := strings.TrimSpace(m.ID)
 		if id == "" {
 			continue

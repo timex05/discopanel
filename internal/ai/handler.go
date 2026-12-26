@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/discohaus/discopanel/internal/auth"
@@ -357,17 +358,46 @@ func (m *Manager) ChatHandler() http.Handler {
 		rc := http.NewResponseController(w)
 		_ = rc.Flush()
 
+		var writeMu sync.Mutex
 		emit := func(ev Event) error {
 			b, err := json.Marshal(ev)
 			if err != nil {
 				return err
 			}
+			writeMu.Lock()
+			defer writeMu.Unlock()
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
 				return err
 			}
 			_ = rc.Flush()
 			return nil
 		}
+
+		// Keep SSE connections alive across proxies while reasoning models think
+		stopKeepalive := make(chan struct{})
+		defer close(stopKeepalive)
+		go func() {
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopKeepalive:
+					return
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					writeMu.Lock()
+					_, err := fmt.Fprint(w, ": keepalive\n\n")
+					if err == nil {
+						_ = rc.Flush()
+					}
+					writeMu.Unlock()
+					if err != nil {
+						return
+					}
+				}
+			}
+		}()
 
 		caller := mcp.Caller{
 			User:       user,

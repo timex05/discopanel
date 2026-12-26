@@ -1,129 +1,124 @@
 package ai
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
+
+	openai "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/packages/param"
+	"github.com/openai/openai-go/v3/shared"
 )
 
 type openAIProvider struct {
-	baseURL string
-	apiKey  string
-	client  *http.Client
+	client openai.Client
+}
+
+func newOpenAIProvider(baseURL, apiKey string, httpClient *http.Client) *openAIProvider {
+	opts := []option.RequestOption{
+		option.WithBaseURL(strings.TrimRight(baseURL, "/") + "/"),
+		option.WithHTTPClient(httpClient),
+		option.WithMaxRetries(1),
+	}
+	if apiKey != "" {
+		opts = append(opts, option.WithAPIKey(apiKey))
+	} else {
+		// Prevent the SDK from falling back to OPENAI_API_KEY env var for local endpoints like Ollama.
+		opts = append(opts, option.WithAPIKey(""), option.WithHeaderDel("Authorization"))
+	}
+	return &openAIProvider{
+		client: openai.NewClient(opts...),
+	}
 }
 
 func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelta func(StreamDelta) error) (*AssistantTurn, error) {
-	endpoint := strings.TrimRight(p.baseURL, "/") + "/chat/completions"
-
-	msgs := make([]map[string]any, 0, len(req.Messages)+1)
+	msgs := make([]openai.ChatCompletionMessageParamUnion, 0, len(req.Messages)+1)
 	if strings.TrimSpace(req.System) != "" {
-		msgs = append(msgs, map[string]any{
-			"role":    "system",
-			"content": req.System,
-		})
+		msgs = append(msgs, openai.SystemMessage(req.System))
 	}
+
 	for _, m := range req.Messages {
 		switch m.Role {
 		case "user":
-			msgs = append(msgs, map[string]any{
-				"role":    "user",
-				"content": m.Content,
-			})
+			msgs = append(msgs, openai.UserMessage(m.Content))
 		case "assistant":
-			entry := map[string]any{
-				"role": "assistant",
-			}
+			asst := openai.ChatCompletionAssistantMessageParam{}
 			if m.Content != "" {
-				entry["content"] = m.Content
-			} else if len(m.ToolCalls) > 0 {
-				entry["content"] = nil
-			} else {
-				entry["content"] = ""
+				asst.Content = openai.ChatCompletionAssistantMessageParamContentUnion{
+					OfString: openai.String(m.Content),
+				}
 			}
 			if len(m.ToolCalls) > 0 {
-				tcs := make([]map[string]any, 0, len(m.ToolCalls))
+				tcs := make([]openai.ChatCompletionMessageToolCallUnionParam, 0, len(m.ToolCalls))
 				for _, tc := range m.ToolCalls {
 					args := strings.TrimSpace(string(tc.Arguments))
 					if args == "" {
 						args = "{}"
 					}
-					tcs = append(tcs, map[string]any{
-						"id":   tc.ID,
-						"type": "function",
-						"function": map[string]any{
-							"name":      tc.Name,
-							"arguments": args,
-						},
-					})
+					if len(tc.ExtraContent) > 0 && json.Valid(tc.ExtraContent) {
+						// Preserve provider-specific tool_call extensions such as Gemini's
+						// extra_content.google.thought_signature across turns.
+						tcs = append(tcs, param.Override[openai.ChatCompletionMessageToolCallUnionParam](map[string]any{
+							"id":            tc.ID,
+							"type":          "function",
+							"extra_content": tc.ExtraContent,
+							"function": map[string]any{
+								"name":      tc.Name,
+								"arguments": args,
+							},
+						}))
+					} else {
+						tcs = append(tcs, openai.ChatCompletionMessageToolCallUnionParam{
+							OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+								ID: tc.ID,
+								Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
+									Name:      tc.Name,
+									Arguments: args,
+								},
+							},
+						})
+					}
 				}
-				entry["tool_calls"] = tcs
+				asst.ToolCalls = tcs
+			} else if m.Content == "" {
+				asst.Content = openai.ChatCompletionAssistantMessageParamContentUnion{
+					OfString: openai.String(""),
+				}
 			}
-			msgs = append(msgs, entry)
+			msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &asst})
 		case "tool":
-			msgs = append(msgs, map[string]any{
-				"role":         "tool",
-				"tool_call_id": m.ToolCallID,
-				"content":      m.Content,
-			})
+			msgs = append(msgs, openai.ToolMessage(m.Content, m.ToolCallID))
 		}
 	}
 
-	payload := map[string]any{
-		"model":    req.Model,
-		"messages": msgs,
-		"stream":   true,
+	params := openai.ChatCompletionNewParams{
+		Model:    shared.ChatModel(req.Model),
+		Messages: msgs,
 	}
 	if len(req.Tools) > 0 {
-		tools := make([]map[string]any, 0, len(req.Tools))
+		tools := make([]openai.ChatCompletionToolUnionParam, 0, len(req.Tools))
 		for _, t := range req.Tools {
-			tools = append(tools, map[string]any{
-				"type": "function",
-				"function": map[string]any{
-					"name":        t.Name,
-					"description": t.Description,
-					"parameters":  normalizeToolSchema(t.InputSchema),
-				},
-			})
+			tools = append(tools, openai.ChatCompletionFunctionTool(shared.FunctionDefinitionParam{
+				Name:        t.Name,
+				Description: openai.String(t.Description),
+				Parameters:  openai.FunctionParameters(normalizeToolSchema(t.InputSchema)),
+			}))
 		}
-		payload["tools"] = tools
+		params.Tools = tools
 	}
 
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal OpenAI request: %w", err)
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create OpenAI request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
-	if p.apiKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-	}
-
-	resp, err := p.client.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("provider request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return nil, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, extractProviderError(errBody))
-	}
+	stream := p.client.Chat.Completions.NewStreaming(ctx, params)
+	defer stream.Close()
 
 	type accToolCall struct {
-		id   string
-		name string
-		args strings.Builder
+		id           string
+		name         string
+		args         strings.Builder
+		extraContent json.RawMessage
 	}
 
 	var (
@@ -131,60 +126,18 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 		thinkingBuf strings.Builder
 		callsByIdx  = make(map[int]*accToolCall)
 		callOrder   []int
+		nextAutoIdx = 0
 	)
 
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, ":") {
-			continue
-		}
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "[DONE]" {
-			break
-		}
-
-		var chunk struct {
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error,omitempty"`
-			Choices []struct {
-				Delta struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					Reasoning        string `json:"reasoning"`
-					ToolCalls        []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
-				} `json:"delta"`
-			} `json:"choices"`
-		}
-		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			continue
-		}
-		if chunk.Error != nil && chunk.Error.Message != "" {
-			return nil, fmt.Errorf("provider stream error: %s", chunk.Error.Message)
-		}
+	for stream.Next() {
+		chunk := stream.Current()
 		if len(chunk.Choices) == 0 {
 			continue
 		}
 		delta := chunk.Choices[0].Delta
 
-		thinking := delta.ReasoningContent
-		if thinking == "" {
-			thinking = delta.Reasoning
-		}
-		if thinking != "" {
+		// Reasoning deltas emitted by reasoning models (DeepSeek, OpenRouter, vLLM, Ollama).
+		if thinking := extractExtraString(delta.JSON.ExtraFields, delta.RawJSON(), "reasoning_content", "reasoning"); thinking != "" {
 			thinkingBuf.WriteString(thinking)
 			if onDelta != nil {
 				if err := onDelta(StreamDelta{Thinking: thinking}); err != nil {
@@ -203,11 +156,25 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 		}
 
 		for _, tc := range delta.ToolCalls {
-			acc, ok := callsByIdx[tc.Index]
+			var idx int
+			if tc.JSON.Index.Valid() {
+				idx = int(tc.Index)
+				if idx >= nextAutoIdx {
+					nextAutoIdx = idx + 1
+				}
+			} else if tc.ID != "" || len(callOrder) == 0 {
+				// Providers like Gemini omit "index" on delta.tool_calls; allocate distinct slots.
+				idx = nextAutoIdx
+				nextAutoIdx++
+			} else {
+				idx = callOrder[len(callOrder)-1]
+			}
+
+			acc, ok := callsByIdx[idx]
 			if !ok {
 				acc = &accToolCall{}
-				callsByIdx[tc.Index] = acc
-				callOrder = append(callOrder, tc.Index)
+				callsByIdx[idx] = acc
+				callOrder = append(callOrder, idx)
 			}
 			if tc.ID != "" {
 				acc.id = tc.ID
@@ -218,10 +185,13 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 			if tc.Function.Arguments != "" {
 				acc.args.WriteString(tc.Function.Arguments)
 			}
+			if raw := extractExtraRaw(tc.JSON.ExtraFields, tc.RawJSON(), "extra_content"); len(raw) > 0 {
+				acc.extraContent = raw
+			}
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("provider stream read failed: %w", err)
+	if err := stream.Err(); err != nil {
+		return nil, fmt.Errorf("provider stream failed: %w", err)
 	}
 
 	sort.Ints(callOrder)
@@ -237,9 +207,10 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 			rawArgs = "{}"
 		}
 		toolCalls = append(toolCalls, ToolCall{
-			ID:        id,
-			Name:      acc.name,
-			Arguments: json.RawMessage(rawArgs),
+			ID:           id,
+			Name:         acc.name,
+			Arguments:    json.RawMessage(rawArgs),
+			ExtraContent: acc.extraContent,
 		})
 	}
 
@@ -251,67 +222,20 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 }
 
 func (p *openAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
-	endpoint := strings.TrimRight(p.baseURL, "/") + "/models"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create models request: %w", err)
-	}
-	if p.apiKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
-	}
-
-	resp, err := p.client.Do(httpReq)
+	page, err := p.client.Models.List(ctx, option.WithMaxRetries(0))
 	if err != nil {
 		return nil, fmt.Errorf("failed to query models: %w", err)
 	}
-	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read models response: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, extractProviderError(body))
-	}
-
-	var parsed struct {
-		Data []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-		Models []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("failed to decode models response: %w", err)
-	}
-
-	seen := make(map[string]bool)
-	out := make([]ModelInfo, 0, len(parsed.Data)+len(parsed.Models))
-	for _, m := range parsed.Data {
+	seen := make(map[string]bool, len(page.Data))
+	out := make([]ModelInfo, 0, len(page.Data))
+	for _, m := range page.Data {
 		id := strings.TrimSpace(m.ID)
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
-		name := strings.TrimSpace(m.Name)
-		if name == "" {
-			name = id
-		}
-		out = append(out, ModelInfo{ID: id, DisplayName: name})
-	}
-	for _, m := range parsed.Models {
-		id := strings.TrimSpace(m.ID)
-		if id == "" {
-			id = strings.TrimSpace(m.Name)
-		}
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		name := strings.TrimSpace(m.Name)
+		name := extractExtraString(m.JSON.ExtraFields, m.RawJSON(), "display_name", "name")
 		if name == "" {
 			name = id
 		}
@@ -324,29 +248,43 @@ func (p *openAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	return out, nil
 }
 
-func extractProviderError(raw []byte) string {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" {
-		return "empty error response"
-	}
-	var env struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &env); err == nil {
-		if env.Error.Message != "" {
-			return env.Error.Message
-		}
-		if env.Message != "" {
-			return env.Message
+func extractExtraRaw[F interface {
+	Raw() string
+}](fields map[string]F, rawObj string, key string) json.RawMessage {
+	if f, ok := fields[key]; ok {
+		raw := strings.TrimSpace(f.Raw())
+		if raw != "" && raw != "null" && json.Valid([]byte(raw)) {
+			return json.RawMessage(raw)
 		}
 	}
-	if len(trimmed) > 300 {
-		return trimmed[:300] + "..."
+	if rawObj != "" {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(rawObj), &m); err == nil {
+			if v, ok := m[key]; ok {
+				trimmed := strings.TrimSpace(string(v))
+				if trimmed != "" && trimmed != "null" && json.Valid([]byte(trimmed)) {
+					return json.RawMessage(trimmed)
+				}
+			}
+		}
 	}
-	return trimmed
+	return nil
+}
+
+func extractExtraString[F interface {
+	Raw() string
+}](fields map[string]F, rawObj string, keys ...string) string {
+	for _, k := range keys {
+		raw := extractExtraRaw(fields, rawObj, k)
+		if len(raw) == 0 {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil && s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func normalizeToolSchema(schema map[string]any) map[string]any {
