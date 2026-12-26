@@ -17,9 +17,10 @@ type ToolDef struct {
 
 // ToolCall represents a tool invocation emitted by the assistant.
 type ToolCall struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Arguments    json.RawMessage `json:"arguments"`
+	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 
 // Message represents a single conversation turn in provider-neutral format.
@@ -72,24 +73,16 @@ func NewProvider(cfg Settings, httpClient *http.Client) (Provider, error) {
 		httpClient = &http.Client{
 			Timeout: 0, // Streaming requests rely on context cancellation
 			Transport: &http.Transport{
-				ResponseHeaderTimeout: 90 * time.Second,
+				ResponseHeaderTimeout: 5 * time.Minute,
 			},
 		}
 	}
 
 	switch cfg.Provider {
 	case ProviderOpenAI:
-		return &openAIProvider{
-			baseURL: cfg.BaseURL,
-			apiKey:  cfg.APIKey,
-			client:  httpClient,
-		}, nil
+		return newOpenAIProvider(cfg.BaseURL, cfg.APIKey, httpClient), nil
 	case ProviderAnthropic:
-		return &anthropicProvider{
-			baseURL: cfg.BaseURL,
-			apiKey:  cfg.APIKey,
-			client:  httpClient,
-		}, nil
+		return newAnthropicProvider(cfg.BaseURL, cfg.APIKey, httpClient), nil
 	default:
 		return nil, fmt.Errorf("unsupported AI provider %q", cfg.Provider)
 	}
