@@ -24,7 +24,7 @@ Because managing Minecraft servers shouldn't be difficult:
 - **Modpack Support** - Native CurseForge and Modrinth integration that actually downloads the mods/modpacks you tell it to
 - **Web UI** - Clean interface that doesn't look like it crawled out of 2003
 - **Auto-everything** - Auto-start, auto-stop, auto-pause. Set it and forget it
-- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can easily generate an api client within your own project, or enable the built-in Streamable HTTP MCP server at `/mcp` for AI agents and MCP clients
+- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can generate an API client in your own project, enable the built-in Streamable HTTP MCP server at `/mcp`, or turn on the built-in DiscoAI WebUI sidebar assistant (Settings > DiscoAI) backed by your own OpenAI-compatible or Anthropic model
 
 ## Quick Start
 

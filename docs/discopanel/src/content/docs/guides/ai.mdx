@@ -1,0 +1,105 @@
+---
+title: DiscoAI
+description: Configure and use the built-in DiscoAI sidebar assistant in the DiscoPanel WebUI.
+---
+
+DiscoAI is a collapsible right-hand sidebar assistant built into the DiscoPanel WebUI. It connects to DiscoPanel's MCP server in-process, knows which page, tab, server, or file you are viewing, searches the built-in DiscoPanel documentation, and runs actions under your own account permissions.
+
+DiscoAI is disabled by default. An administrator configures one global provider, endpoint, and model for the panel, and controls which roles can use the assistant in **Settings > Roles**.
+
+## Enable and configure DiscoAI
+
+You can configure DiscoAI in the WebUI under **Settings > DiscoAI**, in `config.yaml`, or through environment variables. Settings saved in the WebUI persist in the database (`system_settings`) and override file or environment defaults.
+
+### Configure in the WebUI
+
+1. Sign in with a role that has `settings:update` permission (such as `admin`).
+2. Open **Settings > DiscoAI**.
+3. Choose an API protocol:
+   - `OpenAI-compatible API` for OpenAI, Google Gemini, OpenRouter, Ollama, LiteLLM, vLLM, and DeepSeek.
+   - `Anthropic Messages API` for Anthropic Claude endpoints.
+4. Set the **Endpoint base URL**, optional **API key** (stored server-side and shown only as a masked hint), and **Model**. Use **Fetch models** to list models from your endpoint and **Test connection** to verify credentials and latency.
+5. Turn on **Enable DiscoAI** and save changes.
+
+Once enabled, roles with DiscoAI access see the **DiscoAI** button in the top-right header and can toggle the sidebar at any time with `Ctrl+I` (`Cmd+I` on macOS).
+
+### Configure with `config.yaml` or environment variables
+
+```yaml
+ai:
+  enabled: true
+  provider: "openai"
+  base_url: "https://api.openai.com/v1"
+  api_key: "sk-..."
+  model: "gpt-4o-mini"
+  system_prompt: ""
+  max_steps: 12
+  read_only: false
+```
+
+| Option | Default | Environment variable | Effect |
+|---|---|---|---|
+| `ai.enabled` | `false` | `DISCOPANEL_AI_ENABLED` | Turns the DiscoAI sidebar and `/api/v1/ai/chat` endpoint on or off. |
+| `ai.provider` | `"openai"` | `DISCOPANEL_AI_PROVIDER` | API protocol: `openai` (OpenAI-compatible) or `anthropic`. |
+| `ai.base_url` | `"https://api.openai.com/v1"` | `DISCOPANEL_AI_BASE_URL` | Provider base URL. Localhost and LAN URLs are accepted for self-hosted runtimes. |
+| `ai.api_key` | `""` | `DISCOPANEL_AI_API_KEY` | Provider API key. Optional for unauthenticated local endpoints such as Ollama. |
+| `ai.model` | `"gpt-4o-mini"` | `DISCOPANEL_AI_MODEL` | Model identifier sent to the provider. |
+| `ai.system_prompt` | `""` | `DISCOPANEL_AI_SYSTEM_PROMPT` | Extra administrator instructions appended to DiscoAI's system prompt. |
+| `ai.max_steps` | `12` | `DISCOPANEL_AI_MAX_STEPS` | Maximum tool-calling rounds per message (1 to 25). |
+| `ai.read_only` | `false` | `DISCOPANEL_AI_READ_ONLY` | Restricts DiscoAI to read-only tools for every user, including admins. |
+
+## Provider examples
+
+### OpenAI
+
+- **Protocol:** `openai`
+- **Base URL:** `https://api.openai.com/v1`
+- **Model:** `gpt-4o-mini` or `gpt-4.1`
+
+### Google Gemini
+
+Google AI Studio exposes an OpenAI-compatible endpoint. DiscoAI preserves Gemini's `thought_signature` across tool turns and requests thought summaries when available.
+
+- **Protocol:** `openai`
+- **Base URL:** `https://generativelanguage.googleapis.com/v1beta/openai`
+- **Model:** `models/gemini-3.5-flash-lite` (lowest cost and highest free-tier quota) or `models/gemini-3-flash-preview`
+
+### Anthropic
+
+- **Protocol:** `anthropic`
+- **Base URL:** `https://api.anthropic.com`
+- **Model:** `claude-sonnet-4-20250514`
+
+### OpenRouter
+
+- **Protocol:** `openai`
+- **Base URL:** `https://openrouter.ai/api/v1`
+- **Model:** Any model ID listed by OpenRouter, such as `anthropic/claude-sonnet-4`
+
+### Local Ollama
+
+- **Protocol:** `openai`
+- **Base URL:** `http://localhost:11434/v1` (or your LAN host IP if DiscoPanel runs in Docker)
+- **API key:** Leave empty
+- **Model:** Any tool-capable local model such as `qwen2.5:14b`
+
+## Access control and safety
+
+DiscoAI enforces two layers of protection on every request:
+
+1. **Role access to DiscoAI:** In **Settings > Roles**, each role has a **DiscoAI** permission (`ai:read`). Users without this permission do not see the sidebar button and receive HTTP `403 Forbidden` from `/api/v1/ai/chat`. By default, `admin` has wildcard access, `user` receives `DiscoAI: Read`, and `anonymous` has no DiscoAI access.
+2. **Per-user tool permissions:** DiscoAI connects to DiscoPanel's in-process MCP bridge using the signed-in user's session token. Every tool call passes through the same Casbin RBAC, server scoping, audit logging, and `protogorm.Scrub` secret redaction as the WebUI. A user who can only view one server cannot inspect or modify any other server through DiscoAI.
+
+Additional safeguards:
+
+- **Destructive confirmation:** Any tool marked destructive (`delete_server`, `recreate_server`, `restore_backup`, `delete_file`, `delete_mod`, `api_call_destructive`) pauses execution and displays an inline confirmation card with the exact tool name and JSON arguments. Nothing executes until the user clicks **Approve & Run**.
+- **Global read-only mode:** Turning on `ai.read_only` removes all write and destructive tools from DiscoAI for all users.
+- **No external `/mcp` required:** The in-process MCP bridge works even when `mcp.enabled` is `false`. See [MCP Server](/guides/mcp/) for the full tool catalog.
+- **Credential isolation:** The provider API key stays on the server. Browsers never receive the raw key.
+
+## Capabilities and chat storage
+
+- **Live page context:** DiscoAI receives the current route, active tab, open server metadata (status, Minecraft version, loader, player count), and active file path in the background so questions about "this server" target the view you already have open.
+- **Full API and docs access:** DiscoAI has direct access to all curated server, console, file, property, mod, task, module, diagnostic, and proxy tools, the `api_*` dynamic tools for all 15 `discopanel.v1` services, and `search_docs` / `read_doc` over DiscoPanel's embedded documentation.
+- **Live activity and reasoning:** While a turn runs, the sidebar displays phase status (`Connecting tools`, `Thinking`, `Running <tool>`, `Analyzing tool results`), streaming thought blocks when provided by the model, expandable tool arguments and outputs, and refreshes the open view automatically after mutating actions.
+- **Per-user chat history:** Conversations are stored locally in the browser (`localStorage`), keyed by DiscoPanel user ID (`discopanel_ai_v1_<userId>`), so users on the same browser keep separate histories and no chat logs are written to the DiscoPanel database.

@@ -61,6 +61,7 @@ Most installs only ever touch a few of these:
 | `minecraft.global_config` | Defaults for new servers. Per-server overrides in Properties. |
 | `module` | [Module](/guides/modules/) port range and `doctor_enabled`. |
 | `mcp` | Built-in Streamable HTTP [MCP server](/guides/mcp/) at `/mcp`, read-only mode, and allowed origins. |
+| `ai` | Global [DiscoAI](/guides/ai/) WebUI assistant provider, endpoint, model, and read-only mode (editable in Settings > DiscoAI). |
 | `docker` | Socket, container labels, `runtime_image` registry mirror, and `agent_url` telemetry address override. Agent address auto-detected by default. `log_driver` is empty by default, which means `local` on Docker and `json-file` on Podman (Podman has no `local` driver). |
 | `diagnostics` | Startup checks and release check. |
 | `telemetry` | Hourly hub heartbeat. See [Hub](#hub). |

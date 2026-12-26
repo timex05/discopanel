@@ -3,9 +3,9 @@ title: MCP Server
 description: Connect AI agents and MCP clients to DiscoPanel over Streamable HTTP.
 ---
 
-DiscoPanel includes a built-in Model Context Protocol (MCP) server at `/mcp`. It uses stateless Streamable HTTP, authenticates callers with existing DiscoPanel Bearer tokens, enforces Casbin RBAC on every request, and exposes all 14 `discopanel.v1` API services.
+DiscoPanel includes a built-in Model Context Protocol (MCP) server at `/mcp`. It uses stateless Streamable HTTP, authenticates callers with existing DiscoPanel Bearer tokens, enforces Casbin RBAC on every request, and exposes all `discopanel.v1` API services plus DiscoPanel's embedded documentation.
 
-The endpoint is disabled by default. When disabled, `/mcp` returns `404 Not Found`.
+The external HTTP endpoint is disabled by default. When disabled, `/mcp` returns `404 Not Found`. The built-in [DiscoAI](/guides/ai/) WebUI assistant uses the same tool layer in-process even when `/mcp` is disabled.
 
 ## Enable the MCP server
 
@@ -95,6 +95,7 @@ DiscoPanel exposes two layers of tools so clients get direct access to frequent 
 | Mods and modpacks | `list_mods`, `search_modpacks` | `install_mod` | `delete_mod` |
 | Tasks and modules | `list_tasks`, `list_modules`, `get_module_logs` | `trigger_task` | |
 | System and proxy | `get_diagnostics`, `get_proxy_status` | | |
+| Documentation | `search_docs`, `read_doc` | | |
 
 Notes on curated tools:
 
@@ -124,7 +125,7 @@ Raw JSON responses from `api_call_*` are truncated at 512 KiB with a notice if a
 
 ## Resources
 
-The MCP server registers five read-only resources, filtered by the caller's permissions:
+The MCP server registers seven read-only resources, filtered by the caller's permissions:
 
 | URI | MIME type | Content |
 |---|---|---|
@@ -133,6 +134,8 @@ The MCP server registers five read-only resources, filtered by the caller's perm
 | `discopanel://servers/{id}` | `application/json` | Details for one server. |
 | `discopanel://servers/{id}/logs` | `text/plain` | Last 200 log lines for one server. |
 | `discopanel://servers/{id}/properties` | `application/json` | Categorized properties for one server. |
+| `discopanel://docs` | `application/json` | Index of all built-in DiscoPanel documentation pages. |
+| `discopanel://docs/{+slug}` | `text/markdown` | Markdown content of one documentation page (for example `discopanel://docs/guides/proxy`). |
 
 ## Transport notes
 
