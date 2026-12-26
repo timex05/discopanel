@@ -243,6 +243,45 @@ func TestOpenAIProviderGeminiThoughtSignatureAndParallelCalls(t *testing.T) {
 	}
 }
 
+func TestOpenAIProviderGeminiThoughtTags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"<thought>**Inspecting servers**\n\nChecking state.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}]}` + "\n\n"))
+		_, _ = w.Write([]byte(`data: {"choices":[{"delta":{"content":"</thought>Everything looks healthy.","role":"assistant"},"index":0}]}` + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	provider, err := NewProvider(Settings{
+		Provider: ProviderOpenAI,
+		BaseURL:  srv.URL,
+		APIKey:   "gemini-key",
+		Model:    "models/gemini-3-flash-preview",
+	}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var gotThinking, gotText strings.Builder
+	turn, err := provider.StreamChat(context.Background(), ChatRequest{
+		Model:    "models/gemini-3-flash-preview",
+		Messages: []Message{{Role: "user", Content: "check status"}},
+	}, func(d StreamDelta) error {
+		gotThinking.WriteString(d.Thinking)
+		gotText.WriteString(d.Text)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamChat failed: %v", err)
+	}
+	if turn.Thinking != "**Inspecting servers**\n\nChecking state." || gotThinking.String() != turn.Thinking {
+		t.Fatalf("unexpected thinking: %q", turn.Thinking)
+	}
+	if turn.Text != "Everything looks healthy." || gotText.String() != turn.Text {
+		t.Fatalf("unexpected text: %q", turn.Text)
+	}
+}
+
 func TestAnthropicProviderStreaming(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "ant-key" {

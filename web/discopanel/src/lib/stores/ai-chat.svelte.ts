@@ -40,6 +40,9 @@ export interface UIChatEntry {
 	role: 'user' | 'assistant';
 	content: string;
 	thinking?: string;
+	thinkingMs?: number;
+	thinkingActive?: boolean;
+	activity?: string;
 	tools: AIToolExecution[];
 	error?: string;
 	createdAt: number;
@@ -71,6 +74,7 @@ interface StreamEvent {
 	destructive?: boolean;
 	duration_ms?: number;
 	tool_calls?: AIToolCallWire[];
+	step?: number;
 	status?: string;
 	message?: string;
 }
@@ -124,6 +128,7 @@ function createAIChatStore() {
 	let conversations = $state<AIConversation[]>([]);
 	let activeId = $state<string | null>(null);
 	let streaming = $state(false);
+	let streamStartedAt = $state<number | null>(null);
 	let abortController: AbortController | null = null;
 
 	// Load persisted UI preferences (sidebar open/width)
@@ -180,6 +185,8 @@ function createAIChatStore() {
 			// Reset any in-flight tool states left behind by a hard page refresh
 			for (const conv of loaded) {
 				for (const entry of conv.entries) {
+					entry.activity = undefined;
+					entry.thinkingActive = false;
 					for (const t of entry.tools) {
 						if (t.status === 'running') {
 							t.status = 'error';
@@ -231,11 +238,27 @@ function createAIChatStore() {
 	) {
 		if (streaming) return;
 		streaming = true;
+		streamStartedAt = Date.now();
+		assistantEntry.activity = resumeDecision
+			? resumeDecision.approved
+				? 'Running approved action…'
+				: 'Updating assistant…'
+			: 'Connecting…';
 		abortController = new AbortController();
 
 		let anyMutated = false;
 		let segText = '';
 		let segThinking = '';
+		let thinkingSegmentStart: number | null = null;
+
+		const finishThinking = () => {
+			if (thinkingSegmentStart !== null) {
+				assistantEntry.thinkingMs =
+					(assistantEntry.thinkingMs ?? 0) + (Date.now() - thinkingSegmentStart);
+				thinkingSegmentStart = null;
+			}
+			assistantEntry.thinkingActive = false;
+		};
 
 		const flushSegmentToWire = (toolCalls?: AIToolCallWire[]) => {
 			if (!segText && !segThinking && (!toolCalls || toolCalls.length === 0)) return;
@@ -317,23 +340,37 @@ function createAIChatStore() {
 						}
 
 						switch (ev.type) {
+							case 'status': {
+								assistantEntry.activity = ev.message || 'Thinking…';
+								break;
+							}
 							case 'thinking_delta': {
 								const t = ev.text ?? '';
+								if (thinkingSegmentStart === null) {
+									thinkingSegmentStart = Date.now();
+								}
+								assistantEntry.thinkingActive = true;
+								assistantEntry.activity = 'Thinking…';
 								segThinking += t;
 								assistantEntry.thinking = (assistantEntry.thinking ?? '') + t;
 								break;
 							}
 							case 'text_delta': {
+								finishThinking();
+								assistantEntry.activity = 'Writing response…';
 								const t = ev.text ?? '';
 								segText += t;
 								assistantEntry.content += t;
 								break;
 							}
 							case 'assistant_turn': {
+								finishThinking();
 								flushSegmentToWire(ev.tool_calls);
 								break;
 							}
 							case 'approval_required': {
+								finishThinking();
+								assistantEntry.activity = undefined;
 								const callId = ev.call_id ?? uid();
 								const existing = assistantEntry.tools.find((t) => t.callId === callId);
 								if (existing) {
@@ -352,6 +389,9 @@ function createAIChatStore() {
 								break;
 							}
 							case 'tool_start': {
+								finishThinking();
+								const title = ev.title || ev.name || 'Tool';
+								assistantEntry.activity = `Running ${title}…`;
 								const callId = ev.call_id ?? uid();
 								const existing = assistantEntry.tools.find((t) => t.callId === callId);
 								if (existing) {
@@ -360,7 +400,7 @@ function createAIChatStore() {
 									assistantEntry.tools.push({
 										callId,
 										name: ev.name ?? 'tool',
-										title: ev.title || ev.name || 'Tool',
+										title,
 										arguments: formatArgs(ev.arguments),
 										status: 'running',
 										destructive: ev.destructive
@@ -424,6 +464,8 @@ function createAIChatStore() {
 			}
 
 			// Flush any trailing assistant text if the stream closed cleanly without a final done event
+			finishThinking();
+			assistantEntry.activity = undefined;
 			flushSegmentToWire();
 			touchConversation(conv);
 
@@ -431,6 +473,8 @@ function createAIChatStore() {
 				Promise.allSettled([serversStore.fetchServers(true, true), runPageRefreshers()]);
 			}
 		} catch (err) {
+			finishThinking();
+			assistantEntry.activity = undefined;
 			if (err instanceof DOMException && err.name === 'AbortError') {
 				flushSegmentToWire();
 				for (const t of assistantEntry.tools) {
@@ -445,7 +489,10 @@ function createAIChatStore() {
 				touchConversation(conv);
 			}
 		} finally {
+			finishThinking();
+			assistantEntry.activity = undefined;
 			streaming = false;
+			streamStartedAt = null;
 			abortController = null;
 		}
 	}
@@ -480,6 +527,9 @@ function createAIChatStore() {
 		},
 		get streaming() {
 			return streaming;
+		},
+		get streamStartedAt() {
+			return streamStartedAt;
 		},
 		get hasPendingApproval(): boolean {
 			const conv = conversations.find((c) => c.id === activeId);

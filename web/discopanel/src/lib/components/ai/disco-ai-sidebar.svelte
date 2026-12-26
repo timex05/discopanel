@@ -41,15 +41,34 @@
 	let textareaEl = $state<HTMLTextAreaElement | null>(null);
 	let resizing = $state(false);
 	let copiedEntryId = $state<string | null>(null);
+	let nowMs = $state(Date.now());
 
 	const expandedTools = new SvelteSet<string>();
 	const expandedThinking = new SvelteSet<string>();
+	const collapsedThinking = new SvelteSet<string>();
 
 	let activeConv = $derived(aiChat.activeConversation);
 	let entries = $derived(activeConv?.entries ?? []);
 	let status = $derived(aiChat.status);
 	let starterPrompts = $derived(aiContext.starterPrompts);
 	let pendingApproval = $derived(aiChat.hasPendingApproval);
+
+	// Live elapsed timer while DiscoAI is actively thinking or calling tools
+	$effect(() => {
+		if (!aiChat.streaming) return;
+		nowMs = Date.now();
+		const id = setInterval(() => {
+			nowMs = Date.now();
+		}, 200);
+		return () => clearInterval(id);
+	});
+
+	let elapsedLabel = $derived.by(() => {
+		const started = aiChat.streamStartedAt;
+		if (!aiChat.streaming || !started) return '';
+		const secs = Math.max(0, (nowMs - started) / 1000);
+		return `${secs.toFixed(1)}s`;
+	});
 
 	function toggleTool(callId: string) {
 		if (expandedTools.has(callId)) {
@@ -59,12 +78,62 @@
 		}
 	}
 
-	function toggleThinking(entryId: string) {
+	function isThinkingExpanded(entryId: string, active: boolean | undefined): boolean {
+		if (active) {
+			return !collapsedThinking.has(entryId);
+		}
+		return expandedThinking.has(entryId);
+	}
+
+	function toggleThinking(entryId: string, active: boolean | undefined) {
+		if (active) {
+			if (collapsedThinking.has(entryId)) {
+				collapsedThinking.delete(entryId);
+			} else {
+				collapsedThinking.add(entryId);
+			}
+			return;
+		}
 		if (expandedThinking.has(entryId)) {
 			expandedThinking.delete(entryId);
 		} else {
 			expandedThinking.add(entryId);
 		}
+	}
+
+	function formatDuration(ms: number | undefined): string {
+		if (!ms || ms < 100) return '';
+		if (ms < 1000) return `${ms}ms`;
+		return `${(ms / 1000).toFixed(1)}s`;
+	}
+
+	function formatResultPreview(tool: AIToolExecution): string {
+		if (tool.status === 'running') return 'Running…';
+		if (tool.status === 'cancelled') return 'Cancelled';
+		if (!tool.result) return '';
+		if (tool.isError) {
+			const line = tool.result.split('\n')[0].trim();
+			return line.length > 48 ? `${line.slice(0, 48)}…` : line;
+		}
+		try {
+			const parsed = JSON.parse(tool.result) as Record<string, unknown>;
+			if (parsed && typeof parsed === 'object') {
+				for (const [key, val] of Object.entries(parsed)) {
+					if (Array.isArray(val)) {
+						return `${val.length} ${key}`;
+					}
+				}
+				if (typeof parsed.message === 'string' && parsed.message) {
+					return parsed.message.length > 42 ? `${parsed.message.slice(0, 42)}…` : parsed.message;
+				}
+				if (typeof parsed.status === 'string' && parsed.status) {
+					return parsed.status;
+				}
+			}
+		} catch {
+			// Fall back to empty preview
+		}
+		return '';
 	}
 
 	async function scrollToBottom() {
@@ -80,6 +149,7 @@
 		const last = count > 0 ? entries[count - 1] : null;
 		void last?.content;
 		void last?.thinking;
+		void last?.activity;
 		void last?.tools.length;
 		void last?.error;
 		if (aiChat.open && count > 0) {
@@ -355,25 +425,49 @@
 							<div class="group space-y-2">
 								<!-- Reasoning / thinking block -->
 								{#if entry.thinking}
-									<div class="rounded-lg border bg-muted/30">
+									{@const thinkingOpen = isThinkingExpanded(entry.id, entry.thinkingActive)}
+									{@const thoughtDur = formatDuration(entry.thinkingMs)}
+									<div
+										class="overflow-hidden rounded-lg border transition-colors {entry.thinkingActive
+											? 'border-primary/35 bg-primary/5'
+											: 'bg-muted/30'}"
+									>
 										<button
 											type="button"
 											class="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
-											onclick={() => toggleThinking(entry.id)}
+											onclick={() => toggleThinking(entry.id, entry.thinkingActive)}
 										>
-											<Brain class="size-3 text-primary/80" />
-											<span>Reasoning</span>
-											{#if expandedThinking.has(entry.id)}
-												<ChevronDown class="ml-auto size-3" />
+											<Brain
+												class="size-3.5 shrink-0 text-primary {entry.thinkingActive
+													? 'animate-pulse'
+													: 'opacity-80'}"
+											/>
+											<span class="truncate">
+												{#if entry.thinkingActive}
+													Thinking…
+												{:else if thoughtDur}
+													Thought for {thoughtDur}
+												{:else}
+													Reasoning
+												{/if}
+											</span>
+											{#if entry.thinkingActive && elapsedLabel}
+												<span class="tabular ml-1 font-mono text-[10px] text-primary/80">
+													{elapsedLabel}
+												</span>
+											{/if}
+											{#if thinkingOpen}
+												<ChevronDown class="ml-auto size-3 shrink-0" />
 											{:else}
-												<ChevronRight class="ml-auto size-3" />
+												<ChevronRight class="ml-auto size-3 shrink-0" />
 											{/if}
 										</button>
-										{#if expandedThinking.has(entry.id)}
+										{#if thinkingOpen}
 											<div
-												class="border-t px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
+												class="max-h-56 overflow-y-auto border-t px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground"
 											>
-												{entry.thinking}
+												<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown escapes all HTML first -->
+												{@html renderMarkdown(entry.thinking)}
 											</div>
 										{/if}
 									</div>
@@ -427,8 +521,14 @@
 												</div>
 											{:else}
 												{@const summary = formatToolSummary(tool)}
+												{@const resultPreview = formatResultPreview(tool)}
 												{@const isExpanded = expandedTools.has(tool.callId)}
-												<div class="overflow-hidden rounded-lg border bg-card/60 text-xs">
+												<div
+													class="overflow-hidden rounded-lg border text-xs transition-colors {tool.status ===
+													'running'
+														? 'border-primary/40 bg-primary/5'
+														: 'bg-card/60'}"
+												>
 													<button
 														type="button"
 														class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/40"
@@ -451,6 +551,17 @@
 															</span>
 														{/if}
 														<span class="ml-auto flex shrink-0 items-center gap-1.5">
+															{#if resultPreview}
+																<span
+																	class="max-w-32 truncate text-[10px] {tool.status === 'running'
+																		? 'font-medium text-primary'
+																		: tool.isError
+																			? 'text-status-danger'
+																			: 'text-muted-foreground'}"
+																>
+																	{resultPreview}
+																</span>
+															{/if}
 															{#if tool.durationMs != null && tool.status !== 'running'}
 																<span class="tabular font-mono text-[10px] text-muted-foreground">
 																	{tool.durationMs}ms
@@ -522,10 +633,21 @@
 											</div>
 										{/if}
 									</div>
-								{:else if aiChat.streaming && entry === entries[entries.length - 1] && entry.tools.length === 0 && !entry.error}
-									<div class="flex items-center gap-2 text-xs text-muted-foreground">
-										<Loader2 class="size-3.5 animate-spin text-primary" />
-										<span>Thinking…</span>
+								{/if}
+
+								{#if aiChat.streaming && entry === entries[entries.length - 1] && !entry.error}
+									<div
+										class="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] text-muted-foreground"
+									>
+										<Loader2 class="size-3 animate-spin text-primary" />
+										<span class="font-medium text-foreground">
+											{entry.activity || 'Working…'}
+										</span>
+										{#if elapsedLabel}
+											<span class="tabular font-mono text-[10px] text-muted-foreground">
+												{elapsedLabel}
+											</span>
+										{/if}
 									</div>
 								{/if}
 

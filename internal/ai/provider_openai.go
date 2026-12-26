@@ -15,7 +15,8 @@ import (
 )
 
 type openAIProvider struct {
-	client openai.Client
+	client   openai.Client
+	isGoogle bool
 }
 
 func newOpenAIProvider(baseURL, apiKey string, httpClient *http.Client) *openAIProvider {
@@ -31,7 +32,8 @@ func newOpenAIProvider(baseURL, apiKey string, httpClient *http.Client) *openAIP
 		opts = append(opts, option.WithAPIKey(""), option.WithHeaderDel("Authorization"))
 	}
 	return &openAIProvider{
-		client: openai.NewClient(opts...),
+		client:   openai.NewClient(opts...),
+		isGoogle: strings.Contains(strings.ToLower(baseURL), "generativelanguage.googleapis.com"),
 	}
 }
 
@@ -111,7 +113,13 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 		params.Tools = tools
 	}
 
-	stream := p.client.Chat.Completions.NewStreaming(ctx, params)
+	var reqOpts []option.RequestOption
+	if p.isGoogle {
+		// Enable Gemini thought summaries on Google's OpenAI-compatible endpoint so the UI can stream live reasoning.
+		reqOpts = append(reqOpts, option.WithJSONSet("extra_body.google.thinking_config.include_thoughts", true))
+	}
+
+	stream := p.client.Chat.Completions.NewStreaming(ctx, params, reqOpts...)
 	defer stream.Close()
 
 	type accToolCall struct {
@@ -127,7 +135,29 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 		callsByIdx  = make(map[int]*accToolCall)
 		callOrder   []int
 		nextAutoIdx = 0
+		inThought   = false
 	)
+
+	emitThinking := func(s string) error {
+		if s == "" {
+			return nil
+		}
+		thinkingBuf.WriteString(s)
+		if onDelta != nil {
+			return onDelta(StreamDelta{Thinking: s})
+		}
+		return nil
+	}
+	emitText := func(s string) error {
+		if s == "" {
+			return nil
+		}
+		textBuf.WriteString(s)
+		if onDelta != nil {
+			return onDelta(StreamDelta{Text: s})
+		}
+		return nil
+	}
 
 	for stream.Next() {
 		chunk := stream.Current()
@@ -138,20 +168,20 @@ func (p *openAIProvider) StreamChat(ctx context.Context, req ChatRequest, onDelt
 
 		// Reasoning deltas emitted by reasoning models (DeepSeek, OpenRouter, vLLM, Ollama).
 		if thinking := extractExtraString(delta.JSON.ExtraFields, delta.RawJSON(), "reasoning_content", "reasoning"); thinking != "" {
-			thinkingBuf.WriteString(thinking)
-			if onDelta != nil {
-				if err := onDelta(StreamDelta{Thinking: thinking}); err != nil {
-					return nil, err
-				}
+			if err := emitThinking(thinking); err != nil {
+				return nil, err
 			}
 		}
 
 		if delta.Content != "" {
-			textBuf.WriteString(delta.Content)
-			if onDelta != nil {
-				if err := onDelta(StreamDelta{Text: delta.Content}); err != nil {
-					return nil, err
-				}
+			isGoogleThought := hasGoogleThoughtFlag(delta.JSON.ExtraFields, delta.RawJSON())
+			thoughtPart, textPart, nextInThought := splitThoughtContent(delta.Content, inThought, isGoogleThought)
+			inThought = nextInThought
+			if err := emitThinking(thoughtPart); err != nil {
+				return nil, err
+			}
+			if err := emitText(textPart); err != nil {
+				return nil, err
 			}
 		}
 
@@ -299,4 +329,93 @@ func normalizeToolSchema(schema map[string]any) map[string]any {
 		out["properties"] = map[string]any{}
 	}
 	return out
+}
+
+func hasGoogleThoughtFlag[F interface {
+	Raw() string
+}](fields map[string]F, rawObj string) bool {
+	raw := extractExtraRaw(fields, rawObj, "extra_content")
+	if len(raw) == 0 {
+		return false
+	}
+	var ec struct {
+		Google struct {
+			Thought bool `json:"thought"`
+		} `json:"google"`
+	}
+	return json.Unmarshal(raw, &ec) == nil && ec.Google.Thought
+}
+
+// splitThoughtContent separates Gemini <thought>...</thought> (and <think>...</think>) blocks
+// from normal assistant text across streamed chunks.
+func splitThoughtContent(chunk string, inThought bool, forceThought bool) (thought, text string, nextInThought bool) {
+	var tBuf, cBuf strings.Builder
+	s := chunk
+	active := inThought
+
+	for len(s) > 0 {
+		if !active {
+			if forceThought && !strings.Contains(s, "</thought>") && !strings.Contains(s, "</think>") {
+				cleaned := strings.TrimPrefix(strings.TrimPrefix(s, "<thought>"), "<think>")
+				tBuf.WriteString(cleaned)
+				return tBuf.String(), cBuf.String(), true
+			}
+			idxThought := strings.Index(s, "<thought>")
+			idxThink := strings.Index(s, "<think>")
+			openIdx, openLen := -1, 0
+			if idxThought >= 0 && (idxThink < 0 || idxThought < idxThink) {
+				openIdx, openLen = idxThought, len("<thought>")
+			} else if idxThink >= 0 {
+				openIdx, openLen = idxThink, len("<think>")
+			}
+
+			// Also handle a lone closing tag if a provider emitted thought chunks via extra_content without an opening tag.
+			if openIdx < 0 {
+				if closeIdx := strings.Index(s, "</thought>"); closeIdx >= 0 {
+					tBuf.WriteString(s[:closeIdx])
+					s = s[closeIdx+len("</thought>"):]
+					continue
+				}
+				if closeIdx := strings.Index(s, "</think>"); closeIdx >= 0 {
+					tBuf.WriteString(s[:closeIdx])
+					s = s[closeIdx+len("</think>"):]
+					continue
+				}
+				if forceThought {
+					tBuf.WriteString(s)
+					return tBuf.String(), cBuf.String(), true
+				}
+				cBuf.WriteString(s)
+				break
+			}
+
+			cBuf.WriteString(s[:openIdx])
+			s = s[openIdx+openLen:]
+			active = true
+			continue
+		}
+
+		// Inside an active thought block: look for closing tag.
+		idxEndThought := strings.Index(s, "</thought>")
+		idxEndThink := strings.Index(s, "</think>")
+		closeIdx, closeLen := -1, 0
+		if idxEndThought >= 0 && (idxEndThink < 0 || idxEndThought < idxEndThink) {
+			closeIdx, closeLen = idxEndThought, len("</thought>")
+		} else if idxEndThink >= 0 {
+			closeIdx, closeLen = idxEndThink, len("</think>")
+		}
+
+		if closeIdx < 0 {
+			cleaned := strings.TrimPrefix(strings.TrimPrefix(s, "<thought>"), "<think>")
+			tBuf.WriteString(cleaned)
+			break
+		}
+
+		tBuf.WriteString(s[:closeIdx])
+		s = s[closeIdx+closeLen:]
+		active = false
+		forceThought = false
+	}
+
+	return tBuf.String(), cBuf.String(), active
 }
