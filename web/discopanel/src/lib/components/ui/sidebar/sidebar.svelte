@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import * as Sheet from '$lib/components/ui/sheet/index.js';
 	import { cn, type WithElementRef } from '$lib/utils.js';
 	import type { HTMLAttributes } from 'svelte/elements';
@@ -44,8 +45,8 @@
 			{side}
 		>
 			<Sheet.Header class="sr-only">
-				<Sheet.Title>Sidebar</Sheet.Title>
-				<Sheet.Description>Displays the mobile sidebar.</Sheet.Description>
+				<Sheet.Title>{messages.sidebar}</Sheet.Title>
+				<Sheet.Description>{messages.displaysTheMobileSidebar}</Sheet.Description>
 			</Sheet.Header>
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div

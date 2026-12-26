@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { CommandToken } from '$lib/proto/discopanel/v1/server_pb';
 
 	let {
@@ -63,19 +64,19 @@
 						<span
 							class="rounded border border-emerald-500/60 bg-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 shadow-sm"
 						>
-							value
+							{messages.value}
 						</span>
 					{:else if token.isArgument}
 						<span
 							class="rounded border border-amber-500/60 bg-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 shadow-sm"
 						>
-							arg
+							{messages.arg}
 						</span>
 					{:else}
 						<span
 							class="rounded border border-sky-500/60 bg-sky-500/30 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 shadow-sm"
 						>
-							cmd
+							{messages.cmd}
 						</span>
 					{/if}
 
@@ -83,7 +84,7 @@
 						<span
 							class="rounded border border-purple-500/50 bg-purple-500/25 px-1 py-0.5 text-[10px] font-medium text-purple-300"
 						>
-							opt
+							{messages.opt}
 						</span>
 					{/if}
 				</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { mode } from 'mode-watcher';
 
@@ -100,15 +101,15 @@
 </script>
 
 <svelte:head>
-	<title>API reference · DiscoPanel</title>
+	<title>{messages.apiReferenceDiscoPanel}</title>
 </svelte:head>
 
 <div class="flex min-h-0 w-full flex-1 flex-col">
 	<div class="shrink-0 border-b bg-card/40">
 		<div class="mx-auto w-full px-4 pt-5 sm:px-6">
 			<PageHeader
-				title="API reference"
-				description="Every panel feature is available over the API"
+				title={messages.apiReference}
+				description={messages.everyPanelFeatureIsAvailableOverTheAPI}
 				class="pb-4"
 			/>
 		</div>
@@ -119,7 +120,7 @@
 			<div class="absolute inset-0 z-10 flex items-center justify-center bg-background/80">
 				<div class="w-full max-w-md px-8">
 					<div class="mb-4 text-center">
-						<p class="text-sm text-muted-foreground">Loading API reference...</p>
+						<p class="text-sm text-muted-foreground">{messages.loadingAPIReference}</p>
 					</div>
 					<Progress value={loadingProgress} max={100} class="h-2" />
 				</div>
@@ -128,7 +129,7 @@
 		<iframe
 			bind:this={iframeElement}
 			id="openapispecs"
-			title="API Documentation"
+			title={messages.apiDocumentation}
 			class="h-full w-full border-0 {isLoading ? 'hidden' : ''}"
 			referrerpolicy="same-origin"
 			sandbox="allow-scripts allow-same-origin allow-downloads"

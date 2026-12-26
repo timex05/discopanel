@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 // Browsable root definitions for the path picker
 import { rpcClient } from '$lib/api/rpc-client';
 
@@ -23,8 +24,8 @@ export function serverDataRoot(
 ): PickerRoot {
 	return {
 		id: 'server-data',
-		label: 'Server data',
-		context: opts.context ?? 'relative to the server directory',
+		label: messages.serverData,
+		context: opts.context ?? messages.relativeToTheServerDirectory,
 		backend: 'server',
 		serverId,
 		emitBase: opts.emitBase
@@ -35,8 +36,8 @@ export function serverDataRoot(
 export function containerRoot(opts: { serverId?: string; moduleId?: string }): PickerRoot {
 	return {
 		id: 'container',
-		label: 'Container filesystem',
-		context: 'absolute path inside the container',
+		label: messages.containerFilesystem,
+		context: messages.absolutePathInsideTheContainer,
 		backend: 'container',
 		serverId: opts.serverId,
 		moduleId: opts.moduleId,
@@ -64,7 +65,7 @@ export async function volumeSourceRoots(opts: {
 	if (opts.serverId) {
 		roots.push({
 			id: 'server-data',
-			label: 'Server data',
+			label: messages.serverData,
 			context: '{{server.data_path}}',
 			backend: 'server',
 			serverId: opts.serverId,
@@ -73,9 +74,9 @@ export async function volumeSourceRoots(opts: {
 	}
 
 	const hostAliases: [string, string][] = [
-		['{{module.data_path}}', 'Module data'],
-		['{{config.storage.data_dir}}', 'Panel data'],
-		['{{config.storage.backup_dir}}', 'Panel backups']
+		['{{module.data_path}}', messages.moduleData],
+		['{{config.storage.data_dir}}', messages.panelData],
+		['{{config.storage.backup_dir}}', messages.panelBackups]
 	];
 	for (const [alias, label] of hostAliases) {
 		const path = resolved[alias];
@@ -93,8 +94,8 @@ export async function volumeSourceRoots(opts: {
 
 	roots.push({
 		id: 'host',
-		label: 'Host filesystem',
-		context: 'absolute host path, admin only',
+		label: messages.hostFilesystem,
+		context: messages.absoluteHostPathAdminOnly,
 		backend: 'host',
 		resolvedPath: '/'
 	});

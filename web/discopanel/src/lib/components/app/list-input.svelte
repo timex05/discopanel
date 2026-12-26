@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { slide } from 'svelte/transition';
 	import { Input } from '$lib/components/ui/input';
 	import { Button } from '$lib/components/ui/button';
@@ -8,13 +9,13 @@
 
 	let {
 		items = $bindable([]),
-		placeholder = 'Add item...',
+		placeholder = messages.addItem,
 		disabled = false,
 		inputId = undefined,
 		error = '',
-		emptyText = 'No items yet',
+		emptyText = messages.noItemsYet,
 		copyable = false,
-		removeTitle = 'Remove item',
+		removeTitle = messages.removeItem,
 		shown = (item: string) => item,
 		normalize = (raw: string) => raw.trim(),
 		validate = undefined,
@@ -53,7 +54,7 @@
 				draftError = res;
 				return false;
 			} else if (res === false) {
-				draftError = `${norm} is invalid`;
+				draftError = messages.isInvalid(norm);
 				return false;
 			}
 		}
@@ -102,7 +103,7 @@
 					{@render renderCardExtra(item)}
 				{/if}
 				{#if copyable}
-					<CopyButton text={shown(item)} label="Copy address" />
+					<CopyButton text={shown(item)} label={messages.copyAddress} />
 				{/if}
 				<Button
 					type="button"
@@ -144,7 +145,7 @@
 			disabled={disabled || !draft.trim()}
 		>
 			<Plus class="size-3.5" />
-			Add
+			{messages.add}
 		</Button>
 	</div>
 
@@ -156,7 +157,7 @@
 			{#if draftError || error}
 				<p class="truncate text-xs text-destructive">{draftError || error}</p>
 			{:else}
-				<span class="shrink-0 pr-1 text-[10px] text-muted-foreground">Suggested</span>
+				<span class="shrink-0 pr-1 text-[10px] text-muted-foreground">{messages.suggested}</span>
 				{#each suggestions as item (item)}
 					<button
 						type="button"

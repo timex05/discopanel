@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages, locale } from '$lib/i18n';
 	import { LineChart } from 'layerchart';
 	import { scaleTime } from 'd3-scale';
 
@@ -39,9 +40,9 @@
 
 	function xTick(d: Date): string {
 		if (spanHours > 24) {
-			return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+			return d.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 		}
-		return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+		return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 	}
 </script>
 
@@ -52,7 +53,7 @@
 		<span class="flex min-w-0 items-baseline gap-2">
 			{#if points.length > 1 && avg !== null && peak !== null}
 				<span class="tabular truncate text-[11px] text-muted-foreground">
-					avg {format(avg)} · peak {format(peak)}
+					{messages.avgPeak({ value1: format(avg), value2: format(peak) })}
 				</span>
 			{/if}
 			<span class="tabular text-sm font-semibold">
@@ -80,7 +81,7 @@
 			/>
 		{:else}
 			<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
-				No data yet
+				{messages.noDataYet}
 			</div>
 		{/if}
 	</div>

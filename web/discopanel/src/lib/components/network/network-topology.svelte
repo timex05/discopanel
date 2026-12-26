@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
@@ -410,12 +411,12 @@
 		<div class="flex flex-1 items-center justify-center p-6">
 			<EmptyState
 				icon={Network}
-				title="Could not load the network"
-				description="The topology request failed, try again."
+				title={messages.couldNotLoadTheNetwork}
+				description={messages.theTopologyRequestFailedTryAgain}
 			>
 				<Button size="sm" variant="outline" onclick={retry}>
 					<RotateCcw class="size-4" />
-					Retry
+					{messages.retry}
 				</Button>
 			</EmptyState>
 		</div>
@@ -428,11 +429,11 @@
 						: 'bg-status-idle'}"
 				></span>
 				{#if topology.proxyEnabled}
-					{topology.proxyRunning ? 'Running' : 'Not running'} · {listeners.length}
-					{listeners.length === 1 ? 'listener' : 'listeners'} · {routeCount}
-					{routeCount === 1 ? 'route' : 'routes'}
+					{topology.proxyRunning ? messages.runningLabel : messages.notRunning} · {messages.listenerCount(
+						listeners.length
+					)} · {messages.routeCount(routeCount)}
 				{:else}
-					Proxy off
+					{messages.proxyOff}
 				{/if}
 			</div>
 		</div>
@@ -464,7 +465,7 @@
 									disabled={Object.keys(moved).length === 0}
 								>
 									<LayoutGrid class="size-4" />
-									Reflow
+									{messages.reflow}
 								</Button>
 							</Panel>
 						</SvelteFlow>
@@ -473,10 +474,10 @@
 					<div class="flex h-full items-center justify-center">
 						<EmptyState
 							icon={Network}
-							title="Nothing on the network yet"
-							description="Create a server and it appears here with its route."
+							title={messages.nothingOnTheNetworkYet}
+							description={messages.createAServerAndItAppearsHereWith}
 						>
-							<Button size="sm" href={resolve('/servers/new')}>Create server</Button>
+							<Button size="sm" href={resolve('/servers/new')}>{messages.createServer}</Button>
 						</EmptyState>
 					</div>
 				{/if}

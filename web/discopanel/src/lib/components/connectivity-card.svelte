@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { Input } from '$lib/components/ui/input';
@@ -72,11 +73,11 @@
 
 	function validatePort(p: number) {
 		if (p < 1 || p > 65535) {
-			portError = 'Port must be between 1 and 65535';
+			portError = messages.portMustBeBetween1And65535;
 			return;
 		}
 		if (usedPorts[p]) {
-			portError = 'This port is already in use';
+			portError = messages.thisPortIsAlreadyInUse;
 			return;
 		}
 		portError = '';
@@ -95,7 +96,7 @@
 
 {#snippet portField()}
 	<div class="space-y-2">
-		<Label for="server_port">Server port</Label>
+		<Label for="server_port">{messages.serverPort}</Label>
 		<div class="flex items-center gap-2">
 			<Input
 				id="server_port"
@@ -116,7 +117,7 @@
 					{disabled}
 				>
 					<RefreshCw class="size-3.5" />
-					Auto-assign
+					{messages.autoAssign}
 				</Button>
 			{/if}
 		</div>
@@ -128,7 +129,7 @@
 
 <div class="space-y-4 p-4">
 	{#if proxyEnabled}
-		<div class="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Connection mode">
+		<div class="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={messages.connectionMode}>
 			<button
 				type="button"
 				role="radio"
@@ -141,9 +142,9 @@
 			>
 				<div class="flex items-center gap-2 text-sm font-medium">
 					<Globe class="size-4 text-primary" />
-					Hostnames
+					{messages.hostnames}
 				</div>
-				<p class="mt-1 text-xs text-muted-foreground">Players join by hostname</p>
+				<p class="mt-1 text-xs text-muted-foreground">{messages.playersJoinByHostname}</p>
 			</button>
 			<button
 				type="button"
@@ -157,9 +158,9 @@
 			>
 				<div class="flex items-center gap-2 text-sm font-medium">
 					<Cable class="size-4 text-primary" />
-					Direct port
+					{messages.directPort}
 				</div>
-				<p class="mt-1 text-xs text-muted-foreground">Players join by IP and port</p>
+				<p class="mt-1 text-xs text-muted-foreground">{messages.playersJoinByIPAndPort}</p>
 			</button>
 		</div>
 
@@ -170,7 +171,7 @@
 						<span class="flex items-center gap-1.5 text-xs text-muted-foreground">
 							<span class="size-2 rounded-full {routeActive ? 'bg-status-ok' : 'bg-status-busy'}"
 							></span>
-							{routeActive ? 'Routed via proxy' : 'Route activates on start'}
+							{routeActive ? messages.routedViaProxy : messages.routeActivatesOnStart}
 						</span>
 					{/if}
 				</div>
@@ -193,7 +194,7 @@
 					<div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
 						{#if listeners.length > 1}
 							<div class="flex items-center gap-2">
-								<Label for="proxy_listener" class="shrink-0">Listener</Label>
+								<Label for="proxy_listener" class="shrink-0">{messages.listener}</Label>
 								<Select
 									type="single"
 									value={listenerId}
@@ -204,15 +205,16 @@
 										<span class="truncate">
 											{selectedListener
 												? `${selectedListener.name} (port ${selectedListener.port})`
-												: 'Select a listener'}
+												: messages.selectAListener}
 										</span>
 									</SelectTrigger>
 									<SelectContent>
 										{#each listeners as listener (listener.id)}
 											<SelectItem value={listener.id}>
-												{listener.name} (port {listener.port}){listener.isDefault
-													? ' (default)'
-													: ''}
+												{messages.port({
+													name: listener.name,
+													port: listener.port
+												})}{listener.isDefault ? ' (default)' : ''}
 											</SelectItem>
 										{/each}
 									</SelectContent>
@@ -229,9 +231,9 @@
 						{#if showCatchAll}
 							<label class="flex cursor-pointer items-center gap-2">
 								<Checkbox bind:checked={catchAll} {disabled} />
-								<span class="text-sm">Catch all</span>
+								<span class="text-sm">{messages.catchAll}</span>
 								<span class="text-xs text-muted-foreground">
-									players land here when their address matches nothing else
+									{messages.playersLandHereWhenTheirAddressMatchesNothing}
 								</span>
 							</label>
 						{/if}
@@ -247,7 +249,7 @@
 			<div class="grid gap-4 sm:grid-cols-2">
 				{@render portField()}
 				<div class="space-y-2">
-					<Label>Public Address</Label>
+					<Label>{messages.publicAddress}</Label>
 					<AddressSelect addresses={directAddrs} />
 				</div>
 			</div>
@@ -258,9 +260,9 @@
 			<div class="rounded-lg border border-dashed p-3">
 				<div class="flex items-center gap-2 text-sm font-medium">
 					<Globe class="size-4 text-muted-foreground" />
-					Proxy routing is off
+					{messages.proxyRoutingIsOff}
 				</div>
-				<p class="mt-1 text-xs text-muted-foreground">Enable the proxy to use hostnames</p>
+				<p class="mt-1 text-xs text-muted-foreground">{messages.enableTheProxyToUseHostnames}</p>
 			</div>
 		</div>
 	{/if}

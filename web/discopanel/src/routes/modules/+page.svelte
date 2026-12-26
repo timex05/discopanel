@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -8,8 +9,16 @@
 	import ActiveModules from './ActiveModules.svelte';
 
 	const TABS = [
-		{ key: 'templates', label: 'Templates', desc: 'Reusable module definitions for any server' },
-		{ key: 'active', label: 'Active instances', desc: 'Every module running across the panel' }
+		{
+			key: 'templates',
+			label: messages.templates,
+			desc: messages.reusableModuleDefinitionsForAnyServer
+		},
+		{
+			key: 'active',
+			label: messages.activeInstances,
+			desc: messages.everyModuleRunningAcrossThePanel
+		}
 	] as const;
 
 	let activeTab = $derived.by(() => {
@@ -31,7 +40,7 @@
 </script>
 
 <svelte:head>
-	<title>Modules · DiscoPanel</title>
+	<title>{messages.modulesDiscoPanel}</title>
 </svelte:head>
 
 {#snippet categoryFilter()}
@@ -41,7 +50,7 @@
 			: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 		onclick={() => (templateCategory = null)}
 	>
-		All
+		{messages.all}
 	</button>
 	{#each templateCategories as cat (cat)}
 		<button
@@ -67,9 +76,9 @@
 	>
 		{#snippet header()}
 			<PageHeader
-				title="Modules"
+				title={messages.modules}
 				description={TABS.find((t) => t.key === activeTab)?.desc ??
-					'Companion services for servers'}
+					messages.companionServicesForServers}
 				class="pt-5 pb-4"
 			/>
 		{/snippet}
@@ -80,7 +89,7 @@
 					onclick={() => (createOpen = true)}
 				>
 					<Plus class="size-4" />
-					Create template
+					{messages.createTemplate}
 				</button>
 			{/if}
 		{/snippet}

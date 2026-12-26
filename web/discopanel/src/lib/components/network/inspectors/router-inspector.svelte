@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import InspectorHeader from './inspector-header.svelte';
 	import { Router } from '@lucide/svelte';
 
@@ -12,7 +13,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<InspectorHeader title="Router" subtitle="The edge of your network" {onBack}>
+	<InspectorHeader title={messages.router} subtitle={messages.theEdgeOfYourNetwork} {onBack}>
 		{#snippet icon()}
 			<Router class="size-4 shrink-0 text-primary" />
 		{/snippet}
@@ -20,11 +21,11 @@
 
 	<div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4 text-sm">
 		<div class="flex items-center justify-between gap-3">
-			<span class="text-muted-foreground">Gateway address</span>
-			<span class="font-mono text-xs">{gatewayIp || 'Not detected'}</span>
+			<span class="text-muted-foreground">{messages.gatewayAddress}</span>
+			<span class="font-mono text-xs">{gatewayIp || messages.notDetected}</span>
 		</div>
 		<p class="pt-2 text-xs text-muted-foreground">
-			Forwards internet traffic from your router to this machine
+			{messages.forwardsInternetTrafficFromYourRouterToThis}
 		</p>
 	</div>
 </div>

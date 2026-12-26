@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import type { NetworkPort } from '$lib/proto/discopanel/v1/storage_pb';
 import { ModuleProtocol, ModuleProtocolSchema } from '$lib/proto/discopanel/v1/storage_pb';
 import { enumLabel } from '$lib/proto-meta';
@@ -11,8 +12,8 @@ export function portRowErrors(
 	return ports.map((port, index) => {
 		const value = Number(port.hostPort);
 		if (!value) return '';
-		if (value < 1 || value > 65535) return 'Port must be between 1 and 65535';
-		if (!port.proxyEnabled && usedPorts[value]) return `Port ${value} is already in use`;
+		if (value < 1 || value > 65535) return messages.portMustBeBetween1And65535;
+		if (!port.proxyEnabled && usedPorts[value]) return messages.portIsAlreadyInUse(value);
 		const duplicate = ports.some((p, i) => {
 			if (i === index || Number(p.hostPort) !== value) return false;
 			if (p.protocol !== port.protocol) return false;
@@ -22,7 +23,10 @@ export function portRowErrors(
 			return true;
 		});
 		if (duplicate)
-			return `Duplicate port ${value}/${enumLabel(ModuleProtocolSchema, port.protocol || ModuleProtocol.TCP)}`;
+			return messages.duplicatePort({
+				value,
+				value2: enumLabel(ModuleProtocolSchema, port.protocol || ModuleProtocol.TCP)
+			});
 		return '';
 	});
 }

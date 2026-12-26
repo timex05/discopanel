@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { untrack } from 'svelte';
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import {
@@ -43,7 +44,7 @@
 	let {
 		open = $bindable(false),
 		title,
-		description = 'Browse and select, or type the path yourself',
+		description = messages.browseAndSelectOrTypeThePathYourself,
 		mode = 'any',
 		roots,
 		value = $bindable(''),
@@ -137,8 +138,8 @@
 	function handleLoadError(e: unknown) {
 		denied = e instanceof ConnectError && e.code === Code.PermissionDenied;
 		loadError = denied
-			? 'Administrator access is required to browse this location.'
-			: rpcErrorMessage(e, 'Failed to browse this location');
+			? messages.administratorAccessIsRequiredToBrowseThisLocation
+			: rpcErrorMessage(e, messages.failedToBrowseThisLocation);
 	}
 
 	async function toggleDir(node: FileInfo) {
@@ -213,7 +214,7 @@
 
 		{#if resolvedRoots.length > 1}
 			<div class="space-y-1.5">
-				<Label class="text-xs text-muted-foreground">Location</Label>
+				<Label class="text-xs text-muted-foreground">{messages.location}</Label>
 				<Select
 					type="single"
 					value={activeRoot?.id}
@@ -258,7 +259,7 @@
 			{:else if resolvedRoots.length === 0}
 				<div class="flex items-start gap-2.5 p-4 text-sm text-muted-foreground">
 					<PencilLine class="mt-0.5 size-4 shrink-0" />
-					<span>Nothing to browse for this field yet. Type the path below instead.</span>
+					<span>{messages.nothingToBrowseForThisFieldYetType}</span>
 				</div>
 			{:else if loadError}
 				<div class="flex items-start gap-2.5 p-4 text-sm text-muted-foreground">
@@ -267,7 +268,7 @@
 					{:else}
 						<PencilLine class="mt-0.5 size-4 shrink-0" />
 					{/if}
-					<span>{loadError} You can still type the path below.</span>
+					<span>{messages.youCanStillTypeThePathBelow(loadError)}</span>
 				</div>
 			{:else}
 				<div class="py-1">
@@ -323,14 +324,14 @@
 							</span>
 						</button>
 					{:else}
-						<p class="px-3 py-4 text-xs text-muted-foreground">This directory is empty</p>
+						<p class="px-3 py-4 text-xs text-muted-foreground">{messages.thisDirectoryIsEmpty}</p>
 					{/each}
 				</div>
 			{/if}
 		</div>
 
 		<div class="space-y-1.5">
-			<Label for="path-picker-value" class="text-xs text-muted-foreground">Path</Label>
+			<Label for="path-picker-value" class="text-xs text-muted-foreground">{messages.path}</Label>
 			<Input
 				id="path-picker-value"
 				bind:value
@@ -343,8 +344,8 @@
 		</div>
 
 		<DialogFooter>
-			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-			<Button onclick={confirm} disabled={!value.trim()}>Select</Button>
+			<Button variant="outline" onclick={() => (open = false)}>{messages.cancel}</Button>
+			<Button onclick={confirm} disabled={!value.trim()}>{messages.selectAction}</Button>
 		</DialogFooter>
 	</DialogContent>
 </DialogPrimitive.Root>

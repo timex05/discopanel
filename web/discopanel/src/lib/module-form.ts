@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 // Shared form helpers for module and template dialogs
 import { create } from '@bufbuild/protobuf';
 import {
@@ -54,9 +55,7 @@ export function dropEmptyPorts(ports: NetworkPort[]): NetworkPort[] {
 	const valid = ports.filter((p) => p.containerPort > 0);
 	const dropped = ports.length - valid.length;
 	if (dropped > 0) {
-		notify.warning(
-			`Ignored ${dropped} port row${dropped === 1 ? '' : 's'} without a container port`
-		);
+		notify.warning(messages.ignoredPorts(dropped));
 	}
 	return valid;
 }

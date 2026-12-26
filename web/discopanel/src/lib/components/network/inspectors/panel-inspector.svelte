@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { AddressSelect } from '$lib/components/app';
 	import InspectorHeader from './inspector-header.svelte';
 	import { PanelsTopLeft } from '@lucide/svelte';
@@ -23,7 +24,11 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<InspectorHeader title="DiscoPanel" subtitle="Web UI on port {port}" {onBack}>
+	<InspectorHeader
+		title={messages.discoPanel}
+		subtitle={messages.webUIOnPortWithPort(port)}
+		{onBack}
+	>
 		{#snippet icon()}
 			<PanelsTopLeft class="size-4 shrink-0 text-primary" />
 		{/snippet}
@@ -31,20 +36,20 @@
 
 	<div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
 		<div>
-			<span class="stat-label">Answers on</span>
+			<span class="stat-label">{messages.answersOn}</span>
 			<div class="mt-1.5">
-				<AddressSelect {addresses} link label="address" />
+				<AddressSelect {addresses} link label={messages.addressLowercase} />
 			</div>
 		</div>
 
 		<div class="space-y-2 text-sm">
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-muted-foreground">Listener</span>
-				<span class="font-mono text-xs">:{port}/tcp</span>
+				<span class="text-muted-foreground">{messages.listener}</span>
+				<span class="font-mono text-xs">{messages.tcp(port)}</span>
 			</div>
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-muted-foreground">Serves</span>
-				<span class="text-xs">Web UI and API</span>
+				<span class="text-muted-foreground">{messages.serves}</span>
+				<span class="text-xs">{messages.webUIAndAPI}</span>
 			</div>
 		</div>
 	</div>

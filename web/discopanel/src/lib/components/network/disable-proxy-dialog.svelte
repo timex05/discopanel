@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import type {
 		ProxiedModulePortImpact,
@@ -68,7 +69,7 @@
 				ports = Object.fromEntries(impact.servers.map((s) => [s.serverId, s.proposedPort]));
 			})
 			.catch((error: unknown) => {
-				notify.error(error instanceof Error ? error.message : 'Failed to load disable preview');
+				notify.error(error instanceof Error ? error.message : messages.failedToLoadDisablePreview);
 				open = false;
 			})
 			.finally(() => (loading = false));
@@ -76,12 +77,12 @@
 
 	function portError(serverId: string): string {
 		const port = ports[serverId];
-		if (!port || port < 1 || port > 65535) return 'Port must be between 1 and 65535';
+		if (!port || port < 1 || port > 65535) return messages.portMustBeBetween1And65535;
 		for (const [id, p] of Object.entries(ports)) {
-			if (id !== serverId && p === port) return 'Port picked twice';
+			if (id !== serverId && p === port) return messages.portPickedTwice;
 		}
 		if (usedPorts.includes(port) && servers.every((s) => s.proposedPort !== port)) {
-			return 'Port is already reserved';
+			return messages.portIsAlreadyReserved;
 		}
 		return '';
 	}
@@ -108,11 +109,11 @@
 					proposedPort: ports[s.serverId] ?? s.proposedPort
 				}))
 			});
-			notify.success('Proxy disabled, servers converted to direct ports');
+			notify.success(messages.proxyDisabledServersConvertedToDirectPorts);
 			open = false;
 			await onConverted();
 		} catch (error: unknown) {
-			applyError = error instanceof Error ? error.message : 'Failed to disable proxy';
+			applyError = error instanceof Error ? error.message : messages.failedToDisableProxy;
 		} finally {
 			applying = false;
 		}
@@ -122,8 +123,8 @@
 <Dialog bind:open>
 	<DialogContent class="sm:max-w-lg">
 		<DialogHeader>
-			<DialogTitle>Disable proxy routing?</DialogTitle>
-			<DialogDescription>Everything routed by hostname moves to a direct port.</DialogDescription>
+			<DialogTitle>{messages.disableProxyRouting}</DialogTitle>
+			<DialogDescription>{messages.everythingRoutedByHostnameMovesToADirect}</DialogDescription>
 		</DialogHeader>
 
 		{#if loading}
@@ -137,7 +138,7 @@
 					<div
 						class="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground"
 					>
-						Nothing routes through the proxy, it can turn off cleanly
+						{messages.nothingRoutesThroughTheProxyItCanTurn}
 					</div>
 				{/if}
 				{#if servers.length > 0}
@@ -160,7 +161,7 @@
 										max="65535"
 										bind:value={ports[impact.serverId]}
 										class="h-8 font-mono {error ? 'border-destructive' : ''}"
-										aria-label="Direct port"
+										aria-label={messages.directPort}
 									/>
 									{#if error}
 										<p class="mt-1 text-[11px] text-destructive">{error}</p>
@@ -178,7 +179,7 @@
 								<p class="min-w-0 truncate">
 									{serverNames.get(impact.serverId) ?? impact.serverId.slice(0, 8)}
 									<span class="text-xs text-muted-foreground">
-										· {impact.portName || 'extra port'}
+										· {impact.portName || messages.extraPort}
 									</span>
 								</p>
 								<span class="shrink-0 font-mono text-xs">
@@ -219,19 +220,21 @@
 			{/if}
 
 			{#if !empty}
-				<p class="text-xs text-muted-foreground">Containers recreate with the new ports</p>
+				<p class="text-xs text-muted-foreground">{messages.containersRecreateWithTheNewPorts}</p>
 			{/if}
 		{/if}
 
 		<DialogFooter>
-			<Button variant="outline" onclick={() => (open = false)} disabled={applying}>Cancel</Button>
+			<Button variant="outline" onclick={() => (open = false)} disabled={applying}
+				>{messages.cancel}</Button
+			>
 			<Button variant="destructive" onclick={apply} disabled={applying || loading || hasErrors}>
 				{#if applying}
 					<Loader2 class="size-4 animate-spin" />
 				{:else}
 					<Unplug class="size-4" />
 				{/if}
-				Disable and convert
+				{messages.disableAndConvert}
 			</Button>
 		</DialogFooter>
 	</DialogContent>

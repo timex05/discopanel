@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -70,13 +71,17 @@
 
 	let gameVersions = $state<string[]>([]);
 	let modLoaders = $state<Array<{ value: string; label: string }>>([
-		{ value: '', label: 'All loaders' }
+		{ value: '', label: messages.allLoaders }
 	]);
 
 	const VIEWS = [
-		{ key: 'browse', label: 'Browse', desc: 'Browse and install modpacks for your servers' },
-		{ key: 'favorites', label: 'Favorites', desc: 'Modpacks you starred' },
-		{ key: 'uploaded', label: 'Uploaded', desc: 'Modpack archives hosted on this panel' }
+		{
+			key: 'browse',
+			label: messages.browse,
+			desc: messages.browseAndInstallModpacksForYourServers
+		},
+		{ key: 'favorites', label: messages.favorites, desc: messages.modpacksYouStarred },
+		{ key: 'uploaded', label: messages.uploaded, desc: messages.modpackArchivesHostedOnThisPanel }
 	] as const;
 
 	let fuegoBlocked = $derived(
@@ -126,7 +131,7 @@
 		try {
 			const loaders = await loadModLoaders();
 			modLoaders = [
-				{ value: '', label: 'All loaders' },
+				{ value: '', label: messages.allLoaders },
 				...loaders.map((loader) => ({ value: loader.name, label: loader.displayName }))
 			];
 		} catch (error) {
@@ -154,9 +159,9 @@
 				goto(resolve(`/servers/new?modpack=${resp.modpack.id}`));
 				return;
 			}
-			notify.error('No indexed modpack matches that link');
+			notify.error(messages.noIndexedModpackMatchesThatLink);
 		} catch {
-			notify.error('Modpack lookup failed');
+			notify.error(messages.modpackLookupFailed);
 		}
 	}
 
@@ -176,7 +181,7 @@
 			});
 			searchResults = response;
 		} catch (error) {
-			notify.error('Failed to search modpacks');
+			notify.error(messages.failedToSearchModpacks);
 			console.error(error);
 		} finally {
 			loading = false;
@@ -192,10 +197,10 @@
 				modLoader: searchParams.modLoader || '',
 				indexer: selectedIndexer
 			});
-			notify.success(`Synced ${result.syncedCount} modpacks from ${indexerName}`);
+			notify.success(messages.syncedModpacksFrom({ syncedCount: result.syncedCount, indexerName }));
 			await searchModpacks();
 		} catch (error) {
-			notify.error(error instanceof Error ? error.message : 'Failed to sync modpacks');
+			notify.error(error instanceof Error ? error.message : messages.failedToSyncModpacks);
 			console.error(error);
 		} finally {
 			syncing = false;
@@ -233,13 +238,13 @@
 				if (!favorites.find((f) => f.id === modpack.id)) {
 					favorites = [...favorites, { ...modpack, isFavorited: true }];
 				}
-				notify.success('Added to favorites');
+				notify.success(messages.addedToFavorites);
 			} else {
 				favorites = favorites.filter((f) => f.id !== modpack.id);
-				notify.success('Removed from favorites');
+				notify.success(messages.removedFromFavorites);
 			}
 		} catch (error) {
-			notify.error('Failed to toggle favorite');
+			notify.error(messages.failedToToggleFavorite);
 			console.error(error);
 		}
 	}
@@ -249,7 +254,7 @@
 			const result = await rpcClient.modpack.listFavorites({});
 			favorites = result.modpacks;
 		} catch (error) {
-			notify.error('Failed to load favorites');
+			notify.error(messages.failedToLoadFavorites);
 			console.error(error);
 		}
 	}
@@ -287,7 +292,7 @@
 
 		const file = files[0];
 		if (!file.name.endsWith('.zip') && !file.name.endsWith('.mrpack')) {
-			notify.error('Please select a valid modpack archive (.zip or .mrpack)');
+			notify.error(messages.pleaseSelectAValidModpackArchiveZipOr);
 			return;
 		}
 
@@ -303,7 +308,7 @@
 				signal: uploadAbortController.signal
 			});
 			if (!uploadResult.sessionId) {
-				throw new Error('Upload completed but no session ID returned');
+				throw new Error(messages.uploadCompletedButNoSessionIDReturned);
 			}
 
 			// Server derives pack name from archive metadata or filename
@@ -313,14 +318,14 @@
 				description: ''
 			});
 
-			notify.success(`Modpack "${result.modpack?.name}" uploaded successfully`);
+			notify.success(messages.modpackUploadedSuccessfully(result.modpack?.name));
 
 			await Promise.all([searchModpacks(), loadUploadedPacks()]);
 		} catch (error: unknown) {
 			if (error instanceof Error && error.message === 'Upload cancelled') {
-				notify.info('Upload cancelled');
+				notify.info(messages.uploadCancelled);
 			} else {
-				notify.error(error instanceof Error ? error.message : 'Failed to upload modpack');
+				notify.error(error instanceof Error ? error.message : messages.failedToUploadModpack);
 				console.error(error);
 			}
 		} finally {
@@ -351,7 +356,7 @@
 		try {
 			await rpcClient.modpack.deleteModpack({ id: modpack.id });
 
-			notify.success(`Modpack "${modpack.name}" deleted successfully`);
+			notify.success(messages.modpackDeletedSuccessfully(modpack.name));
 
 			uploadedPacks = uploadedPacks.filter((m) => m.id !== modpack.id);
 			favorites = favorites.filter((m) => m.id !== modpack.id);
@@ -360,12 +365,12 @@
 				await searchModpacks();
 			}
 		} catch (error) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete modpack');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteModpack);
 		}
 	}
 
 	function indexerLabel(modpack: IndexedModpack): string {
-		if (modpack.indexer === 'manual') return 'Manual upload';
+		if (modpack.indexer === 'manual') return messages.manualUpload;
 		if (modpack.indexer === 'fuego') return 'CurseForge';
 		return modpack.indexer;
 	}
@@ -387,7 +392,7 @@
 </script>
 
 <svelte:head>
-	<title>Modpacks · DiscoPanel</title>
+	<title>{messages.modpacksDiscoPanel}</title>
 </svelte:head>
 
 {#snippet browseFilters()}
@@ -395,7 +400,7 @@
 		<Search class="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
 		<Input
 			type="search"
-			placeholder="Search modpacks or paste a link..."
+			placeholder={messages.searchModpacksOrPasteALink}
 			class="h-8 w-52 pl-8 sm:w-72"
 			bind:value={searchParams.query}
 			oninput={autoSearch}
@@ -412,10 +417,10 @@
 		disabled={loading}
 	>
 		<SelectTrigger class="h-8 w-32 text-xs">
-			<span class="truncate">{searchParams.gameVersion || 'All versions'}</span>
+			<span class="truncate">{searchParams.gameVersion || messages.allVersions}</span>
 		</SelectTrigger>
 		<SelectContent>
-			<SelectItem value="">All versions</SelectItem>
+			<SelectItem value="">{messages.allVersions}</SelectItem>
 			{#each gameVersions as version (version)}
 				<SelectItem value={version}>{version}</SelectItem>
 			{/each}
@@ -434,7 +439,7 @@
 			<span class="truncate">
 				{searchParams.modLoader
 					? modLoaders.find((l) => l.value === searchParams.modLoader)?.label
-					: 'All loaders'}
+					: messages.allLoaders}
 			</span>
 		</SelectTrigger>
 		<SelectContent>
@@ -457,8 +462,8 @@
 			<span class="truncate">{indexerName}</span>
 		</SelectTrigger>
 		<SelectContent>
-			<SelectItem value="modrinth">Modrinth</SelectItem>
-			<SelectItem value="fuego">CurseForge</SelectItem>
+			<SelectItem value="modrinth">{messages.modrinth}</SelectItem>
+			<SelectItem value="fuego">{messages.curseForge}</SelectItem>
 		</SelectContent>
 	</Select>
 	<Button
@@ -469,7 +474,7 @@
 		disabled={syncing || fuegoBlocked}
 	>
 		<RefreshCw class="size-3.5 {syncing ? 'animate-spin' : ''}" />
-		Sync {indexerName}
+		{messages.sync(indexerName)}
 	</Button>
 {/snippet}
 
@@ -482,7 +487,7 @@
 		disabled={uploading}
 	>
 		<Upload class="size-3.5" />
-		Upload modpack
+		{messages.uploadModpack}
 	</Button>
 {/snippet}
 
@@ -499,7 +504,7 @@
 	>
 		{#snippet header()}
 			<PageHeader
-				title="Modpacks"
+				title={messages.modpacks}
 				description={VIEWS.find((v) => v.key === view)?.desc ?? ''}
 				class="pt-5 pb-4"
 			/>
@@ -527,21 +532,24 @@
 			{#if fuegoBlocked}
 				<Alert>
 					<AlertCircle class="size-4" />
-					<AlertTitle>CurseForge API key required</AlertTitle>
+					<AlertTitle>{messages.curseForgeAPIKeyRequired}</AlertTitle>
 					<AlertDescription>
 						<div class="space-y-2">
 							<p>
-								To sync modpacks from CurseForge, you need to <a
+								{messages.toSyncModpacksFromCurseForgeYouNeedTo}
+								<a
 									href="https://console.curseforge.com/#/api-keys"
 									target="_blank"
 									rel="noopener noreferrer"
-									class="font-medium underline underline-offset-4">generate a CurseForge API key</a
-								> and add it to your server defaults.
+									class="font-medium underline underline-offset-4"
+									>{messages.generateACurseForgeAPIKey}</a
+								>
+								{messages.andAddItToYourServerDefaults}
 							</p>
 							<div class="flex items-center gap-2">
 								<Button size="sm" variant="outline" href="{resolve('/settings')}#cfApiKey">
 									<Settings class="size-4" />
-									Configure in Settings
+									{messages.configureInSettings}
 								</Button>
 							</div>
 						</div>
@@ -552,7 +560,7 @@
 			{#if uploading && uploadProgress}
 				<div class="rounded-lg border bg-card p-4">
 					<div class="mb-2 flex items-center justify-between">
-						<span class="text-sm font-medium">Uploading modpack...</span>
+						<span class="text-sm font-medium">{messages.uploadingModpack}</span>
 						<div class="flex items-center gap-2">
 							<span class="tabular text-sm text-muted-foreground">
 								{uploadProgress.percentComplete.toFixed(0)}%
@@ -562,7 +570,7 @@
 								variant="ghost"
 								class="size-6"
 								onclick={cancelCurrentUpload}
-								title="Cancel upload"
+								title={messages.cancelUpload}
 							>
 								<X class="size-4" />
 							</Button>
@@ -621,7 +629,9 @@
 									variant="ghost"
 									class="size-8 shrink-0"
 									onclick={() => toggleFavorite(modpack)}
-									title={modpack.isFavorited ? 'Remove from favorites' : 'Add to favorites'}
+									title={modpack.isFavorited
+										? messages.removeFromFavorites
+										: messages.addToFavorites}
 								>
 									<Star
 										class="size-4 {modpack.isFavorited
@@ -646,8 +656,8 @@
 									{/if}
 									{#if versions.length > 0}
 										<p class="text-xs text-muted-foreground">
-											MC {versions.slice(0, 3).join(', ')}{versions.length > 3
-												? ` +${versions.length - 3} more`
+											{messages.mc(versions.slice(0, 3).join(', '))}{versions.length > 3
+												? messages.moreVersions(versions.length - 3)
 												: ''}
 										</p>
 									{/if}
@@ -664,7 +674,7 @@
 										rel="noopener noreferrer"
 									>
 										<ExternalLink class="size-3.5" />
-										View
+										{messages.view}
 									</Button>
 								{/if}
 								{#if modpack.indexer === 'manual'}
@@ -675,7 +685,7 @@
 										onclick={() => requestDelete(modpack)}
 									>
 										<Trash2 class="size-3.5" />
-										Delete
+										{messages.delete}
 									</Button>
 								{/if}
 								<Button
@@ -683,7 +693,7 @@
 									class="ml-auto"
 									onclick={() => goto(resolve(`/servers/new?modpack=${modpack.id}`))}
 								>
-									Install
+									{messages.install}
 								</Button>
 							</div>
 						</div>
@@ -694,18 +704,18 @@
 					{#if view === 'favorites'}
 						<EmptyState
 							icon={Star}
-							title="No favorite modpacks yet"
-							description="Browse the modpacks list and click the star icon to add favorites."
+							title={messages.noFavoriteModpacksYet}
+							description={messages.browseTheModpacksListAndClickTheStar}
 						>
 							<Button variant="outline" size="sm" onclick={() => setView('browse')}>
-								Browse modpacks
+								{messages.browseModpacks}
 							</Button>
 						</EmptyState>
 					{:else if view === 'uploaded'}
 						<EmptyState
 							icon={Upload}
-							title="No uploaded modpacks"
-							description="Upload a modpack archive (.zip or .mrpack) to host it here."
+							title={messages.noUploadedModpacks}
+							description={messages.uploadAModpackArchiveZipOrMrpackTo}
 						>
 							<Button
 								variant="outline"
@@ -714,14 +724,14 @@
 								disabled={uploading}
 							>
 								<Upload class="size-4" />
-								Upload modpack
+								{messages.uploadModpack}
 							</Button>
 						</EmptyState>
 					{:else if searchParams.query}
 						<EmptyState
 							icon={Search}
-							title="No matching modpacks"
-							description="Try a different search, or sync {indexerName} for fresh results."
+							title={messages.noMatchingModpacks}
+							description={messages.tryADifferentSearchOrSyncWithIndexerName(indexerName)}
 						>
 							<Button
 								variant="outline"
@@ -730,14 +740,14 @@
 								disabled={syncing || fuegoBlocked}
 							>
 								<RefreshCw class="size-4 {syncing ? 'animate-spin' : ''}" />
-								Sync {indexerName}
+								{messages.sync(indexerName)}
 							</Button>
 						</EmptyState>
 					{:else}
 						<EmptyState
 							icon={Package}
-							title="No modpacks found"
-							description="No modpacks found locally. Sync to fetch modpacks from {indexerName}."
+							title={messages.noModpacksFound}
+							description={messages.noModpacksFoundLocallySyncToWithIndexerName(indexerName)}
 						>
 							<Button
 								variant="outline"
@@ -746,7 +756,7 @@
 								disabled={syncing || fuegoBlocked}
 							>
 								<RefreshCw class="size-4 {syncing ? 'animate-spin' : ''}" />
-								Sync {indexerName}
+								{messages.sync(indexerName)}
 							</Button>
 						</EmptyState>
 					{/if}
@@ -764,10 +774,13 @@
 							searchModpacks(false);
 						}}
 					>
-						Previous
+						{messages.previous}
 					</Button>
 					<span class="tabular text-sm text-muted-foreground">
-						Page {searchParams.page} of {Math.ceil(searchResults.total / searchResults.pageSize)}
+						{messages.pageOf({
+							page: searchParams.page,
+							value2: Math.ceil(searchResults.total / searchResults.pageSize)
+						})}
 					</span>
 					<Button
 						variant="outline"
@@ -779,7 +792,7 @@
 							searchModpacks(false);
 						}}
 					>
-						Next
+						{messages.next}
 					</Button>
 				</div>
 			{/if}
@@ -789,9 +802,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete "${deleteTarget?.name ?? 'modpack'}"?`}
-	description="This removes the uploaded modpack from DiscoPanel. This cannot be undone."
-	confirmLabel="Delete modpack"
+	title={messages.deleteNamed(deleteTarget?.name ?? messages.modpackFallback)}
+	description={messages.thisRemovesTheUploadedModpackFromDiscoPanelThis}
+	confirmLabel={messages.deleteModpack}
 	destructive
 	onConfirm={confirmDelete}
 />

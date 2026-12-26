@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -77,8 +78,8 @@
 
 	let sourceMode = $state<'blank' | 'modpack'>('blank');
 	const modeFlavor = {
-		blank: { name: 'Survival world', desc: 'Weekend survival with friends' },
-		modpack: { name: 'Modded server', desc: 'Notes about the modpack' }
+		blank: { name: messages.survivalWorld, desc: messages.weekendSurvivalWithFriends },
+		modpack: { name: messages.moddedServer, desc: messages.notesAboutTheModpack }
 	};
 	let namePlaceholder = $derived(modeFlavor[sourceMode].name);
 	let serverDescPlaceholder = $derived(modeFlavor[sourceMode].desc);
@@ -163,10 +164,10 @@
 				throw imagesData.reason;
 			}
 
-			status = settled(proxyStatus, 'proxy status');
+			status = settled(proxyStatus, messages.proxyStatus);
 			proxyEnabled = status?.enabled ?? false;
 
-			const listenerRows = settled(listeners, 'proxy listeners');
+			const listenerRows = settled(listeners, messages.proxyListeners);
 			if (listenerRows) {
 				proxyListeners = listenerRows.listeners
 					.map((l) => l.listener)
@@ -185,7 +186,7 @@
 
 			await refreshAvailablePort();
 
-			const memory = settled(hostMemory, 'host memory');
+			const memory = settled(hostMemory, messages.hostMemory);
 			if (memory) {
 				hostTotalMb = Number(memory.totalMb);
 				occupiedMb = memory.allocations.reduce((sum, a) => sum + a.memory, 0);
@@ -211,7 +212,7 @@
 				}
 			}
 		} catch (error) {
-			notify.error('Failed to load server configuration options');
+			notify.error(messages.failedToLoadServerConfigurationOptions);
 			console.error(error);
 		} finally {
 			loadingVersions = false;
@@ -256,7 +257,7 @@
 			const loaderName = (config['mod_loader'] || '').toLowerCase();
 			const loaderInfo = modLoaders.find((l) => l.name === loaderName);
 			if (!loaderInfo) {
-				notify.error(`Unsupported mod loader "${loaderName}"`);
+				notify.error(messages.unsupportedModLoader(loaderName));
 				selectedModpack = null;
 				return;
 			}
@@ -270,7 +271,7 @@
 			formData.dockerImage = '';
 			await loadModpackVersions(modpack.id);
 		} catch (error) {
-			notify.error('Failed to load modpack configuration');
+			notify.error(messages.failedToLoadModpackConfiguration);
 			console.error(error);
 			selectedModpack = null;
 		}
@@ -307,7 +308,7 @@
 			iconImage = image;
 			iconPreview = URL.createObjectURL(new Blob([image], { type: 'image/png' }));
 		} catch {
-			notify.error('Could not read that image');
+			notify.error(messages.couldNotReadThatImage);
 		}
 	}
 
@@ -323,12 +324,12 @@
 		portError = '';
 
 		if (port < 1 || port > 65535) {
-			portError = 'Port must be between 1 and 65535';
+			portError = messages.portMustBeBetween1And65535;
 			return false;
 		}
 
 		if (usedPorts[port]) {
-			portError = 'This port is already in use';
+			portError = messages.thisPortIsAlreadyInUse;
 			return false;
 		}
 
@@ -357,7 +358,7 @@
 			});
 		} catch (error) {
 			console.error('Failed to claim catch all:', error);
-			notify.warning('Another server already holds the catch all');
+			notify.warning(messages.anotherServerAlreadyHoldsTheCatchAll);
 		}
 	}
 
@@ -390,17 +391,17 @@
 		e.preventDefault();
 
 		if (!formData.name.trim()) {
-			notify.error('Server name is required');
+			notify.error(messages.serverNameIsRequired);
 			return;
 		}
 
 		if (!useProxyMode && !validatePort(formData.port)) {
-			notify.error('Please select a valid port');
+			notify.error(messages.pleaseSelectAValidPort);
 			return;
 		}
 
 		if (hostnameMissing) {
-			notify.error('Please add a hostname for the proxy route');
+			notify.error(messages.pleaseAddAHostnameForTheProxyRoute);
 			return;
 		}
 
@@ -439,13 +440,13 @@
 				try {
 					await rpcClient.server.uploadServerIcon({ id: created.id, image: iconImage });
 				} catch {
-					notify.warning('Server created, but the icon upload failed');
+					notify.warning(messages.serverCreatedButTheIconUploadFailed);
 				}
 			}
-			notify.success(`Server "${created?.name}" created!`);
+			notify.success(messages.serverCreated(created?.name));
 			goto(resolve(`/servers/${created?.id}`));
 		} catch (error) {
-			notify.error(`Failed to create server: ${rpcErrorMessage(error, 'Unknown error')}`);
+			notify.error(messages.failedToCreateServer(rpcErrorMessage(error, messages.unknownError)));
 		} finally {
 			loading = false;
 		}
@@ -453,7 +454,7 @@
 </script>
 
 <svelte:head>
-	<title>New server · DiscoPanel</title>
+	<title>{messages.newServerDiscoPanel}</title>
 </svelte:head>
 
 {#snippet createButton(fullWidth: boolean)}
@@ -465,17 +466,21 @@
 	>
 		{#if loading}
 			<Loader2 class="size-4 animate-spin" />
-			Creating...
+			{messages.creating}
 		{:else}
 			<Rocket class="size-4" />
-			Create server
+			{messages.createServer}
 		{/if}
 	</Button>
 {/snippet}
 
 <div class="border-b bg-card/40">
 	<div class="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-6 2xl:max-w-7xl">
-		<PageHeader title="Create a server" description="Set up a new Minecraft server" class="pb-4" />
+		<PageHeader
+			title={messages.createAServer}
+			description={messages.setUpANewMinecraftServer}
+			class="pb-4"
+		/>
 	</div>
 </div>
 
@@ -483,8 +488,8 @@
 	<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
 		<form id="create-server-form" onsubmit={handleSubmit} class="min-w-0 space-y-4">
 			<SectionCard
-				title="Source"
-				description="Start from scratch or from a favorite modpack"
+				title={messages.source}
+				description={messages.startFromScratchOrFromAFavoriteModpack}
 				contentClass="space-y-4"
 			>
 				<div class="grid grid-cols-2 gap-3">
@@ -498,9 +503,11 @@
 					>
 						<div class="flex items-center gap-2 text-sm font-medium">
 							<Sparkles class="size-4 text-primary" />
-							Start fresh
+							{messages.startFresh}
 						</div>
-						<p class="mt-1 text-xs text-muted-foreground">Pick a version and loader yourself</p>
+						<p class="mt-1 text-xs text-muted-foreground">
+							{messages.pickAVersionAndLoaderYourself}
+						</p>
 					</button>
 					<button
 						type="button"
@@ -512,10 +519,10 @@
 					>
 						<div class="flex items-center gap-2 text-sm font-medium">
 							<Package class="size-4 text-primary" />
-							From a modpack
+							{messages.fromAModpack}
 						</div>
 						<p class="mt-1 text-xs text-muted-foreground">
-							Version, loader, and memory come preset
+							{messages.versionLoaderAndMemoryComePreset}
 						</p>
 					</button>
 				</div>
@@ -544,7 +551,7 @@
 									<div class="mt-2 flex flex-wrap gap-2">
 										{#if selectedModpack.gameVersions.length > 0}
 											<Badge variant="outline" class="text-xs">
-												MC {selectedModpack.gameVersions[0]}
+												{messages.mc(selectedModpack.gameVersions[0])}
 											</Badge>
 										{/if}
 										{#if selectedModpack.modLoaders.length > 0}
@@ -557,7 +564,7 @@
 									{#if modpackVersions.length > 0}
 										<div class="mt-3 max-w-xs space-y-1">
 											<Label for="modpack_version" class="text-xs text-muted-foreground">
-												Modpack version
+												{messages.modpackVersion}
 											</Label>
 											<Select
 												type="single"
@@ -569,12 +576,12 @@
 													<span class="truncate text-sm">
 														{selectedVersionId
 															? modpackVersions.find((v) => v.id === selectedVersionId)
-																	?.displayName || 'Latest'
-															: 'Latest version'}
+																	?.displayName || messages.latest
+															: messages.latestVersion}
 													</span>
 												</SelectTrigger>
 												<SelectContent>
-													<SelectItem value="">Latest version</SelectItem>
+													<SelectItem value="">{messages.latestVersion}</SelectItem>
 													{#each modpackVersions as version (version.id)}
 														<SelectItem value={version.id}>
 															{version.displayName}
@@ -589,7 +596,7 @@
 									{:else if loadingModpackVersions}
 										<div class="mt-3 text-xs text-muted-foreground">
 											<Loader2 class="mr-1 inline size-3 animate-spin" />
-											Loading versions...
+											{messages.loadingVersions}
 										</div>
 									{/if}
 								</div>
@@ -600,7 +607,7 @@
 									class="size-7 shrink-0"
 									onclick={removeModpack}
 									disabled={loading}
-									title="Remove modpack"
+									title={messages.removeModpack}
 								>
 									<X class="size-4" />
 								</Button>
@@ -642,22 +649,27 @@
 							{/snippet}
 						</CardStack>
 						<p class="text-xs text-muted-foreground">
-							Only favorites show here. Find more on the
-							<a href={resolve('/modpacks')} class="text-primary hover:underline">Modpacks</a> page.
+							{messages.onlyFavoritesShowHereFindMoreOnThe}
+							<a href={resolve('/modpacks')} class="text-primary hover:underline"
+								>{messages.modpacks}</a
+							>
+							{messages.page}
 						</p>
 					{:else}
 						<p class="text-sm text-muted-foreground">
-							No favorite modpacks yet. Browse the
-							<a href={resolve('/modpacks')} class="text-primary hover:underline">Modpacks</a>
-							page and star the ones you like, then they show up here.
+							{messages.noFavoriteModpacksYetBrowseThe}
+							<a href={resolve('/modpacks')} class="text-primary hover:underline"
+								>{messages.modpacks}</a
+							>
+							{messages.pageAndStarTheOnesYouLikeThen}
 						</p>
 					{/if}
 				{/if}
 			</SectionCard>
 
 			<SectionCard
-				title="Basics"
-				description="Name and icon players will see"
+				title={messages.basics}
+				description={messages.nameAndIconPlayersWillSee}
 				contentClass="flex flex-col gap-5 sm:flex-row"
 			>
 				<div class="flex shrink-0 flex-col items-center gap-1.5">
@@ -666,7 +678,7 @@
 						class="group relative shrink-0 rounded-xl outline-offset-2"
 						onclick={() => iconInput?.click()}
 						disabled={loading}
-						title="Choose server icon"
+						title={messages.chooseServerIcon}
 					>
 						<ServerAvatar name={formData.name.trim() || '?'} favicon={avatarPreview} size="xl" />
 						<span
@@ -675,7 +687,7 @@
 							<Camera class="size-5 text-white" />
 						</span>
 					</button>
-					<span class="text-[11px] text-muted-foreground">Server icon</span>
+					<span class="text-[11px] text-muted-foreground">{messages.serverIcon}</span>
 					{#if iconImage}
 						<button
 							type="button"
@@ -683,7 +695,7 @@
 							onclick={clearIcon}
 							disabled={loading}
 						>
-							Remove
+							{messages.remove}
 						</button>
 					{/if}
 				</div>
@@ -697,7 +709,8 @@
 				<div class="grid min-w-0 flex-1 content-start gap-4">
 					<div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
 						<div class="space-y-2">
-							<Label for="name">Server name <span class="text-destructive">*</span></Label>
+							<Label for="name">{messages.serverName} <span class="text-destructive">*</span></Label
+							>
 							<Input
 								id="name"
 								placeholder={namePlaceholder}
@@ -708,7 +721,7 @@
 						</div>
 
 						<div class="space-y-2">
-							<Label for="max_players">Max players</Label>
+							<Label for="max_players">{messages.maxPlayers}</Label>
 							<Input
 								id="max_players"
 								type="number"
@@ -722,7 +735,8 @@
 
 					<div class="space-y-2">
 						<Label for="description">
-							Description <span class="text-xs text-muted-foreground">(optional)</span>
+							{messages.description}
+							<span class="text-xs text-muted-foreground">{messages.optional}</span>
 						</Label>
 						<Textarea
 							id="description"
@@ -736,12 +750,14 @@
 			</SectionCard>
 
 			<SectionCard
-				title="Version & loader"
-				description={selectedModpack ? 'Preset by the modpack' : 'Minecraft version and mod loader'}
+				title={messages.versionLoader}
+				description={selectedModpack
+					? messages.presetByTheModpack
+					: messages.minecraftVersionAndModLoader}
 				contentClass="grid gap-4 sm:grid-cols-2"
 			>
 				<div class="space-y-2">
-					<Label for="mcVersion">Minecraft version</Label>
+					<Label for="mcVersion">{messages.minecraftVersion}</Label>
 					{#if loadingVersions}
 						<div class="flex h-9 items-center">
 							<Loader2 class="size-4 animate-spin text-muted-foreground" />
@@ -755,7 +771,7 @@
 						>
 							<SelectTrigger id="mcVersion" class="w-full">
 								<span>
-									{formData.mcVersion || 'Select a version'}
+									{formData.mcVersion || messages.selectAVersion}
 									{formData.mcVersion === latestVersion ? ' (latest)' : ''}
 								</span>
 							</SelectTrigger>
@@ -772,7 +788,7 @@
 				</div>
 
 				<div class="space-y-2">
-					<Label for="modLoader">Mod loader</Label>
+					<Label for="modLoader">{messages.modLoader}</Label>
 					<Select
 						type="single"
 						value={selectedLoaderName}
@@ -783,7 +799,7 @@
 						disabled={loading || !!selectedModpack}
 					>
 						<SelectTrigger id="modLoader" class="w-full">
-							<span>{selectedLoaderInfo?.displayName || 'Select a mod loader'}</span>
+							<span>{selectedLoaderInfo?.displayName || messages.selectAModLoader}</span>
 						</SelectTrigger>
 						<SelectContent>
 							{#each installableLoaders as loader (loader.name)}
@@ -794,18 +810,18 @@
 						</SelectContent>
 					</Select>
 					{#if selectedModpack}
-						<p class="text-xs text-muted-foreground">Mod loader comes from the modpack</p>
+						<p class="text-xs text-muted-foreground">{messages.modLoaderComesFromTheModpack}</p>
 					{:else if formData.modLoader === ModLoader.VANILLA}
-						<p class="text-xs text-muted-foreground">Plain Minecraft, no mod support</p>
+						<p class="text-xs text-muted-foreground">{messages.plainMinecraftNoModSupport}</p>
 					{:else if selectedLoaderInfo?.supportsMods}
-						<p class="text-xs text-muted-foreground">This loader supports mods</p>
+						<p class="text-xs text-muted-foreground">{messages.thisLoaderSupportsMods}</p>
 					{/if}
 				</div>
 			</SectionCard>
 
 			<SectionCard
-				title="Connectivity"
-				description="How players will reach the server"
+				title={messages.connectivity}
+				description={messages.howPlayersWillReachTheServer}
 				contentClass="p-0"
 			>
 				<ConnectivityCard
@@ -826,8 +842,8 @@
 			</SectionCard>
 
 			<SectionCard
-				title="Memory"
-				description="How much of the host's memory this server gets"
+				title={messages.memory}
+				description={messages.howMuchOfTheHostSMemoryThis}
 				contentClass="space-y-4"
 			>
 				<MemorySlider
@@ -841,19 +857,19 @@
 			</SectionCard>
 
 			<SectionCard
-				title="Lifecycle"
-				description="When the server starts and stops"
+				title={messages.lifecycle}
+				description={messages.whenTheServerStartsAndStops}
 				contentClass="grid gap-3 sm:grid-cols-3"
 			>
 				<label
 					class="flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3 text-sm transition-colors hover:bg-accent/30"
 				>
 					<span class="flex items-center justify-between gap-2">
-						<span class="font-medium">Start immediately</span>
+						<span class="font-medium">{messages.startImmediately}</span>
 						<Switch bind:checked={formData.startImmediately} disabled={loading} />
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Boot the server right after creation
+						{messages.bootTheServerRightAfterCreation}
 					</span>
 				</label>
 
@@ -861,13 +877,13 @@
 					class="flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3 text-sm transition-colors hover:bg-accent/30"
 				>
 					<span class="flex items-center justify-between gap-2">
-						<span class="font-medium">Detached mode</span>
+						<span class="font-medium">{messages.detachedMode}</span>
 						<Switch
 							bind:checked={formData.detached}
 							disabled={loading || useProxyMode}
 							onCheckedChange={(checked) => {
 								if (checked && useProxyMode) {
-									notify.error('Cannot detach proxied servers');
+									notify.error(messages.cannotDetachProxiedServers);
 									formData.detached = false;
 									return;
 								}
@@ -879,7 +895,7 @@
 						/>
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Keeps running when DiscoPanel stops. Not available for proxied servers.
+						{messages.keepsRunningWhenDiscoPanelStopsNotAvailableFor}
 					</span>
 				</label>
 
@@ -887,13 +903,13 @@
 					class="flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3 text-sm transition-colors hover:bg-accent/30"
 				>
 					<span class="flex items-center justify-between gap-2">
-						<span class="font-medium">Auto start</span>
+						<span class="font-medium">{messages.autoStart}</span>
 						<Switch
 							bind:checked={formData.autoStart}
 							disabled={loading || formData.detached}
 							onCheckedChange={(checked) => {
 								if (formData.detached) {
-									notify.error('Cannot enable auto-start for detached servers');
+									notify.error(messages.cannotEnableAutoStartForDetachedServers);
 									formData.autoStart = false;
 									return;
 								}
@@ -902,7 +918,9 @@
 						/>
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Starts with DiscoPanel{formData.detached ? '. Disabled for detached servers.' : '.'}
+						{messages.startsWithDiscoPanel}{formData.detached
+							? '. Disabled for detached servers.'
+							: '.'}
 					</span>
 				</label>
 			</SectionCard>
@@ -914,9 +932,9 @@
 					onclick={() => (showAdvanced = !showAdvanced)}
 				>
 					<div class="min-w-0">
-						<h3 class="text-sm font-semibold">Advanced</h3>
+						<h3 class="text-sm font-semibold">{messages.advanced}</h3>
 						<p class="mt-0.5 text-xs text-muted-foreground">
-							Docker image, extra ports, and container overrides
+							{messages.dockerImageExtraPortsAndContainerOverrides}
 						</p>
 					</div>
 					{#if showAdvanced}
@@ -929,7 +947,7 @@
 				{#if showAdvanced}
 					<div class="space-y-5 border-t p-4">
 						<div class="space-y-2">
-							<Label for="world_zip">Import world</Label>
+							<Label for="world_zip">{messages.importWorld}</Label>
 							<Input
 								id="world_zip"
 								type="file"
@@ -942,13 +960,13 @@
 							/>
 							<p class="text-xs text-muted-foreground">
 								{worldFile
-									? `${worldFile.name} imports at create`
-									: 'World folder zip with level.dat, version detected automatically'}
+									? messages.importsAtCreate(worldFile.name)
+									: messages.worldFolderZipWithLevelDatVersionDetected}
 							</p>
 						</div>
 
 						<div class="space-y-2">
-							<Label for="docker_image">Docker image</Label>
+							<Label for="docker_image">{messages.dockerImage}</Label>
 							<Select
 								type="single"
 								value={formData.dockerImage}
@@ -959,11 +977,11 @@
 									<span>
 										{formData.dockerImage
 											? getDockerImageDisplayName(formData.dockerImage, dockerImages)
-											: 'Auto-select (recommended)'}
+											: messages.autoSelectRecommended}
 									</span>
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="">Auto-select (recommended)</SelectItem>
+									<SelectItem value="">{messages.autoSelectRecommended}</SelectItem>
 									{#each getUniqueDockerImages(dockerImages) as image (image.tag)}
 										<SelectItem value={image.tag}>
 											{getDockerImageDisplayName(image)}
@@ -972,7 +990,7 @@
 								</SelectContent>
 							</Select>
 							<p class="text-xs text-muted-foreground">
-								Leave on auto-select unless you have specific requirements
+								{messages.leaveOnAutoSelectUnlessYouHaveSpecific}
 							</p>
 						</div>
 
@@ -983,8 +1001,8 @@
 							proxyAvailable={proxyEnabled && useProxyMode}
 							serverHosts={formData.proxyHostnames}
 							allowAdd
-							title="Additional ports"
-							description="Extra ports for mods, plugins, or services like BlueMap, voice chat, or dynmap"
+							title={messages.additionalPorts}
+							description={messages.extraPortsForModsPluginsOrServicesLike}
 						/>
 
 						<DockerOverridesEditor
@@ -1002,24 +1020,26 @@
 		<aside class="sticky top-4 hidden space-y-3 lg:block">
 			<div class="overflow-hidden rounded-xl border bg-card">
 				<div class="border-b bg-muted/30 px-4 py-2.5">
-					<span class="stat-label">Summary</span>
+					<span class="stat-label">{messages.summary}</span>
 				</div>
 				<div class="space-y-3 p-4">
 					<div class="flex items-center gap-3">
 						<ServerAvatar name={formData.name.trim() || '?'} favicon={avatarPreview} size="lg" />
 						<div class="min-w-0">
 							<p class="truncate text-sm font-semibold">
-								{formData.name.trim() || 'Unnamed server'}
+								{formData.name.trim() || messages.unnamedServer}
 							</p>
 							<p class="truncate text-xs text-muted-foreground">
-								{selectedModpack ? selectedModpack.name : 'Disco server'}
+								{selectedModpack ? selectedModpack.name : messages.discoServer}
 							</p>
 						</div>
 					</div>
 
 					<div class="flex flex-wrap gap-1.5">
 						{#if formData.mcVersion}
-							<Badge variant="secondary" class="text-xs">MC {formData.mcVersion}</Badge>
+							<Badge variant="secondary" class="text-xs"
+								>{messages.minecraftVersionShort(formData.mcVersion)}</Badge
+							>
 						{/if}
 						{#if selectedLoaderInfo}
 							<Badge variant="secondary" class="text-xs">{selectedLoaderInfo.displayName}</Badge>
@@ -1030,18 +1050,20 @@
 						<div class="flex items-center justify-between gap-2">
 							<span class="flex items-center gap-1.5 text-muted-foreground">
 								<MemoryStick class="size-3.5" />
-								Memory
+								{messages.memory}
 							</span>
-							<span class="tabular font-medium">{(formData.memory / 1024).toFixed(1)} GB</span>
+							<span class="tabular font-medium"
+								>{messages.gigabytes((formData.memory / 1024).toFixed(1))}</span
+							>
 						</div>
 						<div class="flex items-center justify-between gap-2">
 							<span class="flex items-center gap-1.5 text-muted-foreground">
 								{#if proxyEnabled && useProxyMode}
 									<Globe class="size-3.5" />
-									Hostname
+									{messages.hostname}
 								{:else}
 									<Cable class="size-3.5" />
-									Address
+									{messages.address}
 								{/if}
 							</span>
 							<span class="tabular max-w-36 truncate font-mono font-medium" title={addressPreview}>
@@ -1051,17 +1073,17 @@
 						<div class="flex items-center justify-between gap-2">
 							<span class="flex items-center gap-1.5 text-muted-foreground">
 								<Zap class="size-3.5" />
-								After creation
+								{messages.afterCreation}
 							</span>
 							<span class="font-medium">
-								{formData.startImmediately ? 'Starts right away' : 'Stays stopped'}
+								{formData.startImmediately ? messages.startsRightAway : messages.staysStopped}
 							</span>
 						</div>
 					</div>
 
 					{#if !formData.name.trim()}
 						<p class="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-							Give the server a name to create it
+							{messages.giveTheServerANameToCreateIt}
 						</p>
 					{:else if portError}
 						<p class="rounded-md bg-status-danger/10 px-2.5 py-1.5 text-[11px] text-status-danger">
@@ -1069,13 +1091,13 @@
 						</p>
 					{:else if hostnameMissing}
 						<p class="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-							Add a hostname so players can join through the proxy
+							{messages.addAHostnameSoPlayersCanJoinThrough}
 						</p>
 					{/if}
 
 					{@render createButton(true)}
 					<Button variant="ghost" href={resolve('/servers')} disabled={loading} class="w-full">
-						Cancel
+						{messages.cancel}
 					</Button>
 				</div>
 			</div>
@@ -1086,11 +1108,13 @@
 		class="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur-sm lg:hidden"
 	>
 		<div class="min-w-0">
-			<p class="truncate text-sm font-medium">{formData.name.trim() || 'Unnamed server'}</p>
+			<p class="truncate text-sm font-medium">{formData.name.trim() || messages.unnamedServer}</p>
 			<p class="truncate font-mono text-xs text-muted-foreground">{addressPreview}</p>
 		</div>
 		<div class="flex shrink-0 gap-2">
-			<Button variant="outline" href={resolve('/servers')} disabled={loading}>Cancel</Button>
+			<Button variant="outline" href={resolve('/servers')} disabled={loading}
+				>{messages.cancel}</Button
+			>
 			{@render createButton(false)}
 		</div>
 	</div>

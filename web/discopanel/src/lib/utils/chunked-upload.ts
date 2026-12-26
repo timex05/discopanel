@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 import { authStore } from '$lib/stores/auth';
 
@@ -169,14 +170,16 @@ function streamUpload(
 					JSON.parse(xhr.responseText);
 					resolve({ sessionId });
 				} catch {
-					reject(new Error('Invalid upload response'));
+					reject(new Error(messages.invalidUploadResponse));
 				}
 			} else {
-				reject(new Error(`Upload failed: ${xhr.status} ${xhr.statusText}`));
+				reject(
+					new Error(messages.uploadFailed({ status: xhr.status, statusText: xhr.statusText }))
+				);
 			}
 		};
 
-		xhr.onerror = () => reject(new Error('Upload network error'));
+		xhr.onerror = () => reject(new Error(messages.uploadNetworkError));
 		xhr.onabort = () => reject(new Error('Upload cancelled'));
 
 		if (signal) {

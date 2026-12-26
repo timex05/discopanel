@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import PathInput from './path-input.svelte';
@@ -31,7 +32,7 @@
 	{#each volumes as vol, i (vol)}
 		<div class="space-y-3 rounded-lg border bg-card p-4">
 			<div class="flex items-center justify-between">
-				<span class="stat-label">Volume {i + 1}</span>
+				<span class="stat-label">{messages.volume} {i + 1}</span>
 				{#if !disabled}
 					<Button
 						variant="ghost"
@@ -40,7 +41,7 @@
 						onclick={() => removeVolume(vol)}
 					>
 						<Trash2 class="size-4" />
-						<span class="sr-only">Remove volume</span>
+						<span class="sr-only">{messages.removeVolume}</span>
 					</Button>
 				{/if}
 			</div>
@@ -48,23 +49,23 @@
 			<div class="grid gap-3 sm:grid-cols-2">
 				<PathInput
 					id="{uid}-{i}-source"
-					label="Host path"
+					label={messages.hostPath}
 					bind:value={vol.source}
 					placeholder={sourcePlaceholder}
 					{disabled}
 					roots={sourceRoots}
-					pickerTitle="Select host path"
-					pickerDescription="Pick where the mounted data lives on the host"
+					pickerTitle={messages.selectHostPath}
+					pickerDescription={messages.pickWhereTheMountedDataLivesOnThe}
 				/>
 				<PathInput
 					id="{uid}-{i}-target"
-					label="Container path"
+					label={messages.containerPath}
 					bind:value={vol.target}
 					placeholder="/container/path"
 					{disabled}
 					roots={targetRoots}
-					pickerTitle="Select container path"
-					pickerDescription="Pick where the data mounts inside the container"
+					pickerTitle={messages.selectContainerPath}
+					pickerDescription={messages.pickWhereTheDataMountsInsideTheContainer}
 				/>
 			</div>
 
@@ -78,7 +79,7 @@
 							if (vol.readOnly) vol.createDir = false;
 						}}
 					/>
-					<span class="text-sm">Read-only mount</span>
+					<span class="text-sm">{messages.readOnlyMount}</span>
 				</label>
 				<label class="flex cursor-pointer items-center gap-2">
 					<Checkbox
@@ -89,7 +90,7 @@
 							if (vol.createDir) vol.readOnly = false;
 						}}
 					/>
-					<span class="text-sm">Pre-create directory</span>
+					<span class="text-sm">{messages.preCreateDirectory}</span>
 				</label>
 			</div>
 		</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { resolve } from '$app/paths';
 	import { AddressSelect } from '$lib/components/app';
 	import InspectorHeader from './inspector-header.svelte';
@@ -24,11 +25,11 @@
 		onBack: () => void;
 	} = $props();
 
-	let addressLabel = $derived(ownerLabel === 'Server' ? 'Player address' : 'Address');
+	let addressLabel = $derived(ownerLabel === 'Server' ? messages.playerAddress : messages.address);
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<InspectorHeader title=":{port}" mono subtitle="Direct host bind" {onBack}>
+	<InspectorHeader title=":{port}" mono subtitle={messages.directHostBind} {onBack}>
 		{#snippet icon()}
 			<Cable class="size-4 shrink-0 text-primary" />
 		{/snippet}
@@ -44,29 +45,37 @@
 			</div>
 		{/if}
 		<div class="flex items-center justify-between gap-3">
-			<span class="text-muted-foreground">Port</span>
+			<span class="text-muted-foreground">{messages.portLabel}</span>
 			<span class="font-mono text-xs">:{port}/{transport}</span>
 		</div>
 		<div class="flex items-center justify-between gap-3">
-			<span class="text-muted-foreground">{ownerLabel}</span>
+			<span class="text-muted-foreground"
+				>{ownerLabel === 'Server'
+					? messages.serverLabel
+					: ownerLabel === 'Module'
+						? messages.module
+						: messages.boundBy}</span
+			>
 			{#if serverId}
 				<a
 					href={resolve(`/servers/${serverId}`)}
 					class="inline-flex items-center gap-1 hover:underline"
 				>
-					{ownerName || 'unknown'}
+					{ownerName || messages.unknownLowercase}
 					<ArrowUpRight class="size-3.5 text-muted-foreground" />
 				</a>
 			{:else}
-				<span>{ownerName || 'unknown'}</span>
+				<span>{ownerName || messages.unknownLowercase}</span>
 			{/if}
 		</div>
 		{#if detail}
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-muted-foreground">Purpose</span>
+				<span class="text-muted-foreground">{messages.purpose}</span>
 				<span class="text-xs">{detail}</span>
 			</div>
 		{/if}
-		<p class="pt-2 text-xs text-muted-foreground">Bypasses the proxy and binds the host directly</p>
+		<p class="pt-2 text-xs text-muted-foreground">
+			{messages.bypassesTheProxyAndBindsTheHostDirectly}
+		</p>
 	</div>
 </div>

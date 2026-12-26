@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Popover, PopoverContent, PopoverTrigger } from '$lib/components/ui/popover';
 	import { rpcClient } from '$lib/api/rpc-client';
@@ -54,12 +55,12 @@
 		const success = await copyToClipboard(alias);
 		if (success) {
 			copiedAlias = alias;
-			notify.success('Copied to clipboard', { description: alias });
+			notify.success(messages.copiedToClipboard, { description: alias });
 			setTimeout(() => {
 				copiedAlias = null;
 			}, 2000);
 		} else {
-			notify.error('Failed to copy to clipboard');
+			notify.error(messages.failedToCopyToClipboard);
 		}
 	}
 
@@ -113,18 +114,18 @@
 		{#if showLabel}
 			<Button variant="outline" size="sm" class="h-7 gap-1.5 text-xs">
 				<Braces class="h-3.5 w-3.5" />
-				Aliases
+				{messages.aliases}
 			</Button>
 		{:else}
-			<Button variant="ghost" size="icon" class="h-7 w-7" title="Available Aliases">
+			<Button variant="ghost" size="icon" class="h-7 w-7" title={messages.availableAliases}>
 				<Braces class="h-4 w-4" />
 			</Button>
 		{/if}
 	</PopoverTrigger>
 	<PopoverContent class="max-h-96 w-[min(24rem,calc(100vw-2rem))] overflow-y-auto p-0" align="end">
 		<div class="border-b p-3">
-			<h4 class="text-sm font-medium">Available Aliases</h4>
-			<p class="mt-1 text-xs text-muted-foreground">Click to copy an alias to clipboard</p>
+			<h4 class="text-sm font-medium">{messages.availableAliases}</h4>
+			<p class="mt-1 text-xs text-muted-foreground">{messages.clickToCopyAnAliasToClipboard}</p>
 		</div>
 
 		{#if loading}

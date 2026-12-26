@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
@@ -110,10 +111,9 @@
 	let allocatedPercent = $derived(memDenomMb > 0 ? (stats.totalMemoryMb / memDenomMb) * 100 : 0);
 
 	function attentionReason(server: Server): string {
-		if (server.status === ServerStatus.ERROR)
-			return 'Crashed or failed to start, check the console';
-		if (server.status === ServerStatus.UNHEALTHY) return 'Running but not responding normally';
-		return `Struggling to keep up, ${server.tps.toFixed(1)} TPS`;
+		if (server.status === ServerStatus.ERROR) return messages.crashedOrFailedToStartCheckTheConsole;
+		if (server.status === ServerStatus.UNHEALTHY) return messages.runningButNotRespondingNormally;
+		return messages.strugglingToKeepUpTPS(server.tps.toFixed(1));
 	}
 
 	let attention = $derived(
@@ -146,16 +146,14 @@
 
 	let greeting = $derived.by(() => {
 		const hour = now.getHours();
-		const timeOfDay =
-			hour < 5 ? 'evening' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
-		return user ? `Good ${timeOfDay}, ${user.username}` : `Good ${timeOfDay}`;
+		return messages.greeting(hour, user?.username);
 	});
 
 	let headline = $derived.by(() => {
-		if (servers.length === 0) return 'Ready when you are';
-		if (stats.running === 0) return 'Everything is quiet, all servers are stopped';
-		const players = stats.players === 1 ? '1 player' : `${stats.players} players`;
-		return `${stats.running} of ${stats.total} ${stats.total === 1 ? 'server' : 'servers'} running · ${players} online`;
+		if (servers.length === 0) return messages.readyWhenYouAre;
+		if (stats.running === 0) return messages.everythingIsQuietAllServersAreStopped;
+		const players = messages.playerCountLabel(stats.players);
+		return messages.serverSummary(stats.running, stats.total, players);
 	});
 
 	async function power(server: Server, start: boolean) {
@@ -166,7 +164,7 @@
 </script>
 
 <svelte:head>
-	<title>Home · DiscoPanel</title>
+	<title>{messages.homeDiscoPanel}</title>
 </svelte:head>
 
 {#snippet offlineRow(server: Server)}
@@ -184,8 +182,8 @@
 			</a>
 			<p class="text-xs text-muted-foreground">
 				{server.lastStarted
-					? `last online ${formatRelative(server.lastStarted, now)}`
-					: 'never started'}
+					? messages.lastOnline(formatRelative(server.lastStarted, now))
+					: messages.neverStarted}
 				· {server.mcVersion}
 			</p>
 		</div>
@@ -197,7 +195,7 @@
 					variant="ghost"
 					size="icon"
 					class="size-7 text-status-ok hover:bg-status-ok/10 hover:text-status-ok"
-					title="Start"
+					title={messages.start}
 					onclick={() => power(server, true)}
 				>
 					<Play class="size-4" />
@@ -228,8 +226,8 @@
 		<div class="rounded-xl border bg-card">
 			<EmptyState
 				icon={ServerIcon}
-				title="Welcome to DiscoPanel"
-				description="Spin up your first Minecraft server, or browse modpacks to find something fun."
+				title={messages.welcomeToDiscoPanel}
+				description={messages.spinUpYourFirstMinecraftServerOrBrowse}
 				class="py-20"
 			>
 				<div
@@ -237,11 +235,11 @@
 				>
 					<Button href={resolve('/servers/new')} class="glow-primary w-full sm:w-auto">
 						<Plus class="size-4" />
-						Create your first server
+						{messages.createYourFirstServer}
 					</Button>
 					<Button href={resolve('/modpacks')} variant="outline" class="w-full sm:w-auto">
 						<Package class="size-4" />
-						Browse modpacks
+						{messages.browseModpacks}
 					</Button>
 				</div>
 			</EmptyState>
@@ -249,27 +247,27 @@
 	{:else}
 		<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			<StatTile
-				label="Servers"
+				label={messages.servers}
 				icon={ServerIcon}
 				value={String(stats.total)}
-				sub="{stats.running} running"
+				sub={messages.runningWithRunning(stats.running)}
 			/>
 			<StatTile
-				label="Players online"
+				label={messages.playersOnline}
 				icon={Users}
 				value={String(stats.players)}
 				sub={stats.running > 0
-					? `of ${stats.playerCapacity} slots on running servers`
+					? messages.playerCapacity(stats.playerCapacity)
 					: 'no servers running'}
 			/>
 			<StatTile
-				label="Memory"
+				label={messages.memory}
 				icon={MemoryStick}
 				value="{(stats.usedMemoryMb / 1024).toFixed(1)} GB"
-				sub="committed of {(stats.totalMemoryMb / 1024).toFixed(1)} GB allocated"
+				sub={messages.committedOfGBAllocatedWithValue((stats.totalMemoryMb / 1024).toFixed(1))}
 			/>
 			<StatTile
-				label="Avg TPS"
+				label={messages.avgTPS}
 				icon={Zap}
 				value={stats.avgTps > 0 ? stats.avgTps.toFixed(1) : '--'}
 				valueClass={stats.avgTps > 0 ? TONE_TEXT[tpsTone(stats.avgTps)] : ''}
@@ -284,7 +282,7 @@
 				>
 					<AlertTriangle class="size-4 text-status-warn" />
 					<h2 class="text-sm font-semibold">
-						Needs attention
+						{messages.needsAttention}
 						<span class="ml-1 font-normal text-muted-foreground">{attention.length}</span>
 					</h2>
 				</header>
@@ -315,7 +313,7 @@
 									href="{resolve(`/servers/${server.id}`)}?tab=console"
 								>
 									<Terminal class="size-3.5" />
-									Console
+									{messages.console}
 								</Button>
 								{#if busy}
 									<Loader2 class="mx-2 size-4 animate-spin text-muted-foreground" />
@@ -324,7 +322,7 @@
 										variant="ghost"
 										size="icon"
 										class="size-7 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
-										title="Stop"
+										title={messages.stop}
 										onclick={() => power(server, false)}
 									>
 										<Square class="size-4" />
@@ -334,7 +332,7 @@
 										variant="ghost"
 										size="icon"
 										class="size-7 text-status-ok hover:bg-status-ok/10 hover:text-status-ok"
-										title="Start"
+										title={messages.start}
 										onclick={() => power(server, true)}
 									>
 										<Play class="size-4" />
@@ -354,13 +352,13 @@
 						<div class="mb-2.5 flex items-baseline justify-between gap-2">
 							<h2 class="flex items-center gap-2 text-sm font-semibold">
 								<span class="glow-ok size-2 rounded-full bg-status-ok" aria-hidden="true"></span>
-								Live now
+								{messages.liveNow}
 							</h2>
 							<a
 								href={resolve('/servers')}
 								class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 							>
-								Manage all {stats.total}
+								{messages.manageAll(stats.total)}
 								<ArrowRight class="size-3" />
 							</a>
 						</div>
@@ -392,7 +390,7 @@
 															variant="ghost"
 															size="icon"
 															class="size-7 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-status-danger/10 hover:text-status-danger focus-visible:opacity-100"
-															title="Stop"
+															title={messages.stop}
 															onclick={() => power(server, false)}
 														>
 															<Square class="size-3.5" />
@@ -407,7 +405,7 @@
 												{meta.label}
 												{#if server.status === ServerStatus.RUNNING && server.lastStarted}
 													<span class="text-muted-foreground"
-														>· up {formatUptime(server.lastStarted, now)}</span
+														>{messages.up(formatUptime(server.lastStarted, now))}</span
 													>
 												{/if}
 											</div>
@@ -423,7 +421,7 @@
 											<div class="flex items-center justify-between text-xs">
 												<span class="flex items-center gap-1.5 text-muted-foreground">
 													<Users class="size-3" />
-													Players
+													{messages.playersLabel}
 												</span>
 												<span class="tabular font-medium">
 													{server.playersOnline || 0}<span class="text-muted-foreground"
@@ -445,7 +443,7 @@
 												class="tabular flex shrink-0 items-center gap-1 text-xs font-medium {TONE_TEXT[
 													tpsTone(server.tps)
 												]}"
-												title="Ticks per second"
+												title={messages.ticksPerSecond}
 											>
 												<Zap class="size-3" />
 												{server.tps.toFixed(1)}
@@ -465,8 +463,8 @@
 					<section class="rounded-xl border bg-card">
 						<EmptyState
 							icon={Moon}
-							title="All quiet"
-							description="No servers are running right now. Start one below and it will show up here live."
+							title={messages.allQuiet}
+							description={messages.noServersAreRunningRightNowStartOne}
 							class="py-10"
 						/>
 						{#if recentlyOffline.length > 0}
@@ -484,12 +482,12 @@
 				{#if liveServers.length > 0 && recentlyOffline.length > 0}
 					<section class="overflow-hidden rounded-xl border bg-card">
 						<header class="flex items-center justify-between border-b px-4 py-2.5">
-							<h2 class="text-sm font-semibold">Currently Offline</h2>
+							<h2 class="text-sm font-semibold">{messages.currentlyOffline}</h2>
 							<a
 								href={resolve('/servers')}
 								class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 							>
-								All servers
+								{messages.allServers}
 								<ArrowRight class="size-3" />
 							</a>
 						</header>
@@ -504,7 +502,7 @@
 
 			<div class="space-y-4">
 				<div class="rounded-xl border bg-card p-4">
-					<h2 class="mb-3 text-sm font-semibold">Host resources</h2>
+					<h2 class="mb-3 text-sm font-semibold">{messages.hostResources}</h2>
 					{#if stats.totalMemoryMb > 0 || hostDisk}
 						<div class="space-y-4">
 							{#if stats.totalMemoryMb > 0}
@@ -512,17 +510,18 @@
 									<div class="mb-1.5 flex items-center justify-between text-xs">
 										<span class="stat-label flex items-center gap-1.5">
 											<MemoryStick class="size-3.5" />
-											Memory
+											{messages.memory}
 										</span>
 										<span class="tabular text-muted-foreground">
 											{(stats.usedMemoryMb / 1024).toFixed(1)} / {hostTotalMb > 0
 												? Math.round(hostTotalMb / 1024)
-												: (stats.totalMemoryMb / 1024).toFixed(1)} GB
+												: (stats.totalMemoryMb / 1024).toFixed(1)}
+											{messages.gb}
 										</span>
 									</div>
 									<div
 										class="relative h-1.5 overflow-hidden rounded-full bg-muted"
-										title="solid committed, light allocated"
+										title={messages.solidCommittedLightAllocated}
 									>
 										<div
 											class="absolute inset-y-0 left-0 rounded-full bg-primary/25 transition-all duration-500"
@@ -542,7 +541,7 @@
 									<div class="mb-1.5 flex items-center justify-between text-xs">
 										<span class="stat-label flex items-center gap-1.5">
 											<HardDrive class="size-3.5" />
-											Disk
+											{messages.disk}
 										</span>
 										<span class="tabular text-muted-foreground">
 											{formatBytes(Number(hostDisk.diskUsed), 0)} / {formatBytes(
@@ -564,27 +563,27 @@
 						</div>
 					{:else}
 						<p class="text-xs text-muted-foreground">
-							Start a server to see memory and disk usage.
+							{messages.startAServerToSeeMemoryAndDisk}
 						</p>
 					{/if}
 				</div>
 
 				<div class="rounded-xl border bg-card p-4">
-					<h2 class="mb-3 text-sm font-semibold">Quick actions</h2>
+					<h2 class="mb-3 text-sm font-semibold">{messages.quickActions}</h2>
 					<div class="space-y-1">
 						<a
 							href={resolve('/servers/new')}
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
 						>
 							<Plus class="size-4 text-primary" />
-							Create a server
+							{messages.createAServer}
 						</a>
 						<a
 							href={resolve('/modpacks')}
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
 						>
 							<Package class="size-4 text-muted-foreground" />
-							Browse modpacks
+							{messages.browseModpacks}
 						</a>
 						{#if showSettingsLink}
 							<a
@@ -592,7 +591,7 @@
 								class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
 							>
 								<Settings class="size-4 text-muted-foreground" />
-								Panel settings
+								{messages.panelSettings}
 							</a>
 						{/if}
 						<a
@@ -600,13 +599,13 @@
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
 						>
 							<FileText class="size-4 text-muted-foreground" />
-							API reference
+							{messages.apiReference}
 						</a>
 					</div>
 				</div>
 
 				<div class="rounded-xl border bg-card p-4">
-					<h2 class="mb-3 text-sm font-semibold">Community & help</h2>
+					<h2 class="mb-3 text-sm font-semibold">{messages.communityHelp}</h2>
 					<div class="space-y-1">
 						<a
 							href="https://discord.gg/6Z9yKTbsrP"
@@ -615,7 +614,7 @@
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						>
 							<MessageCircle class="size-4" />
-							Discord
+							{messages.discord}
 						</a>
 						<a
 							href="https://github.com/discohaus/discopanel/issues"
@@ -624,7 +623,7 @@
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						>
 							<Github class="size-4" />
-							Report an issue
+							{messages.reportAnIssue}
 						</a>
 						<a
 							href="https://docs.discopanel.app"
@@ -633,7 +632,7 @@
 							class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						>
 							<BookOpen class="size-4" />
-							Documentation
+							{messages.documentation}
 						</a>
 					</div>
 				</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Download, Trash2, FolderInput, Archive, Package, X } from '@lucide/svelte';
 
@@ -35,10 +36,10 @@
 >
 	{#if active}
 		<div class="flex items-center gap-2">
-			<span class="tabular text-xs font-medium">{selectedCount} selected</span>
+			<span class="tabular text-xs font-medium">{messages.selected(selectedCount)}</span>
 			<Button size="sm" variant="ghost" class="h-6 px-2 text-xs" onclick={onClear}>
 				<X class="size-3" />
-				Clear
+				{messages.clear}
 			</Button>
 		</div>
 		<div class="flex items-center gap-0.5">
@@ -47,11 +48,17 @@
 				variant="ghost"
 				class="size-7"
 				onclick={onDownload}
-				title="Download selected"
+				title={messages.downloadSelected}
 			>
 				<Download class="size-3.5" />
 			</Button>
-			<Button size="icon" variant="ghost" class="size-7" onclick={onMove} title="Move selected">
+			<Button
+				size="icon"
+				variant="ghost"
+				class="size-7"
+				onclick={onMove}
+				title={messages.moveSelected}
+			>
 				<FolderInput class="size-3.5" />
 			</Button>
 			<Button
@@ -59,7 +66,7 @@
 				variant="ghost"
 				class="size-7"
 				onclick={onCompress}
-				title="Compress selected"
+				title={messages.compressSelected}
 			>
 				<Archive class="size-3.5" />
 			</Button>
@@ -69,7 +76,7 @@
 					variant="ghost"
 					class="size-7"
 					onclick={onExtract}
-					title="Extract archive"
+					title={messages.extractArchive}
 				>
 					<Package class="size-3.5" />
 				</Button>
@@ -79,14 +86,14 @@
 				variant="ghost"
 				class="size-7 text-destructive hover:text-destructive"
 				onclick={onDelete}
-				title="Delete selected"
+				title={messages.deleteSelected}
 			>
 				<Trash2 class="size-3.5" />
 			</Button>
 		</div>
 	{:else}
 		<span class="text-[11px] text-muted-foreground"
-			>Ctrl+Click to select &middot; Right-click for options</span
+			>{messages.ctrlClickToSelectRightClickForOptions}</span
 		>
 	{/if}
 </div>

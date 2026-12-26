@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -158,7 +159,7 @@
 			// Refresh live snapshots for running modules each poll
 			modules.filter((m) => m.status === ModuleStatus.RUNNING).forEach((m) => loadSnapshot(m.id));
 		} catch {
-			if (!silent) notify.error('Failed to load modules');
+			if (!silent) notify.error(messages.failedToLoadModules);
 		} finally {
 			if (!silent) loading = false;
 		}
@@ -170,7 +171,7 @@
 			// Exclude global templates from server module creation
 			templates = response.templates.filter((t) => !t.global);
 		} catch {
-			notify.error('Failed to load module templates');
+			notify.error(messages.failedToLoadModuleTemplates);
 		}
 	}
 
@@ -207,7 +208,7 @@
 
 	async function copySnapshotValue(value: string) {
 		if (await copyToClipboard(value)) {
-			notify.success('Copied to clipboard');
+			notify.success(messages.copiedToClipboard);
 		}
 	}
 
@@ -215,11 +216,11 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.startModule({ id: module.id });
-			notify.success(`Starting ${module.name}...`);
+			notify.success(messages.starting(module.name));
 			await loadModules();
 		} catch (error) {
 			notify.error(
-				`Failed to start module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToStartModule(error instanceof Error ? error.message : messages.unknownError)
 			);
 		} finally {
 			actionLoading = null;
@@ -230,11 +231,11 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.stopModule({ id: module.id });
-			notify.success(`Stopping ${module.name}...`);
+			notify.success(messages.stoppingNamed(module.name));
 			await loadModules();
 		} catch (error) {
 			notify.error(
-				`Failed to stop module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToStopModule(error instanceof Error ? error.message : messages.unknownError)
 			);
 		} finally {
 			actionLoading = null;
@@ -245,11 +246,13 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.restartModule({ id: module.id });
-			notify.success(`Restarting ${module.name}...`);
+			notify.success(messages.restarting(module.name));
 			await loadModules();
 		} catch (error) {
 			notify.error(
-				`Failed to restart module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.failedToRestartModule(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		} finally {
 			actionLoading = null;
@@ -267,11 +270,13 @@
 		actionLoading = module.id;
 		try {
 			await rpcClient.module.deleteModule({ id: module.id });
-			notify.success(`Module "${module.name}" deleted`);
+			notify.success(messages.moduleDeleted(module.name));
 			await loadModules();
 		} catch (error) {
 			notify.error(
-				`Failed to delete module: ${error instanceof Error ? error.message : 'Unknown error'}`
+				messages.moduleDeletionFailure(
+					error instanceof Error ? error.message : messages.unknownError
+				)
 			);
 		} finally {
 			actionLoading = null;
@@ -313,15 +318,18 @@
 	}
 </script>
 
-<SectionCard title="Server modules" description="Companion services attached to this server">
+<SectionCard
+	title={messages.serverModules}
+	description={messages.companionServicesAttachedToThisServer}
+>
 	{#snippet action()}
 		<Button variant="outline" size="sm" onclick={() => (templateCreateDialogOpen = true)}>
 			<Puzzle class="size-4" />
-			Create template
+			{messages.createTemplate}
 		</Button>
 		<Button size="sm" onclick={() => (createDialogOpen = true)} disabled={templates.length === 0}>
 			<Plus class="size-4" />
-			Add module
+			{messages.addModule}
 		</Button>
 	{/snippet}
 
@@ -334,16 +342,16 @@
 	{:else if modules.length === 0}
 		<EmptyState
 			icon={Package}
-			title="No modules attached"
-			description="Add a module to extend this server with companion services."
+			title={messages.noModulesAttached}
+			description={messages.addAModuleToExtendThisServerWith}
 		>
 			{#if templates.length > 0}
 				<Button size="sm" onclick={() => (createDialogOpen = true)}>
 					<Plus class="size-4" />
-					Add module
+					{messages.addModule}
 				</Button>
 			{:else}
-				<p class="text-xs text-muted-foreground">No module templates available</p>
+				<p class="text-xs text-muted-foreground">{messages.noModuleTemplatesAvailable}</p>
 			{/if}
 		</EmptyState>
 	{:else}
@@ -379,7 +387,7 @@
 									{module.templateName}{#if module.createdByUsername}<span
 											class="text-muted-foreground/70"
 										>
-											· by {module.createdByUsername}</span
+											{messages.by(module.createdByUsername)}</span
 										>{/if}
 								</p>
 							</div>
@@ -391,7 +399,7 @@
 										class="size-8 text-status-ok hover:bg-status-ok/10 hover:text-status-ok"
 										onclick={() => handleStartModule(module)}
 										disabled={busy}
-										title="Start module"
+										title={messages.startModule}
 									>
 										{#if busy}
 											<Loader2 class="size-4 animate-spin" />
@@ -406,7 +414,7 @@
 										class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 										onclick={() => handleStopModule(module)}
 										disabled={busy}
-										title="Stop module"
+										title={messages.stopModule}
 									>
 										{#if busy}
 											<Loader2 class="size-4 animate-spin" />
@@ -420,7 +428,7 @@
 										class="size-8"
 										onclick={() => handleRestartModule(module)}
 										disabled={busy}
-										title="Restart module"
+										title={messages.restartModule}
 									>
 										<RotateCw class="size-4" />
 									</Button>
@@ -439,9 +447,11 @@
 							>
 								<KeyRound class="size-3.5 shrink-0" />
 								<span class="truncate">
-									{modulePrompt(module.id)?.prompt?.title || 'Input needed'}
+									{modulePrompt(module.id)?.prompt?.title || messages.inputNeeded}
 								</span>
-								<span class="ml-auto shrink-0 underline-offset-2 hover:underline">Respond</span>
+								<span class="ml-auto shrink-0 underline-offset-2 hover:underline"
+									>{messages.respond}</span
+								>
 							</button>
 						{/if}
 
@@ -450,7 +460,8 @@
 								<div class="flex flex-wrap gap-1.5">
 									{#each module.ports as port, i (i)}
 										<Badge variant="outline" class="font-mono">
-											{port.name || 'Port'}: {port.hostPort || '?'}:{port.containerPort}/{enumLabel(
+											{port.name || messages.portLabel}: {port.hostPort ||
+												'?'}:{port.containerPort}/{enumLabel(
 												ModuleProtocolSchema,
 												port.protocol || ModuleProtocol.TCP
 											)}
@@ -458,21 +469,21 @@
 									{/each}
 								</div>
 							{:else}
-								<span class="text-muted-foreground">No ports</span>
+								<span class="text-muted-foreground">{messages.noPorts}</span>
 							{/if}
 							{#if module.status === ModuleStatus.RUNNING && module.memoryUsage > 0}
 								<div class="flex items-center gap-3 text-muted-foreground">
 									<span class="flex items-center gap-1">
 										<Cpu class="size-3" />
-										<span class="tabular">{module.memoryUsage.toFixed(0)} MB</span>
+										<span class="tabular">{messages.mb(module.memoryUsage.toFixed(0))}</span>
 									</span>
 									<span
 										class="tabular"
 										title={server.cpuCores > 0
-											? `${module.cpuPercent.toFixed(0)}% total across ${server.cpuCores} cores`
+											? messages.cpuAcrossCores(module.cpuPercent.toFixed(0), server.cpuCores)
 											: undefined}
 									>
-										CPU: {hostCpuShare(module.cpuPercent).toFixed(1)}%
+										{messages.cpu(hostCpuShare(module.cpuPercent).toFixed(1))}
 									</span>
 								</div>
 							{/if}
@@ -487,7 +498,7 @@
 										<button
 											class="group/copy flex min-w-0 items-center gap-1 font-mono text-foreground transition-colors hover:text-primary"
 											onclick={() => copySnapshotValue(snapshot[key])}
-											title="Copy value"
+											title={messages.copyValue}
 										>
 											<span class="truncate">{snapshot[key]}</span>
 											<Copy
@@ -511,7 +522,7 @@
 											</span>
 										</div>
 									{:else}
-										<AddressSelect addresses={resolved} label="URL" link />
+										<AddressSelect addresses={resolved} label={messages.url} link />
 									{/if}
 								{/each}
 							</div>
@@ -522,7 +533,7 @@
 								{#if module.dependencies && module.dependencies.length > 0}
 									<div class="flex items-center gap-1.5 text-muted-foreground">
 										<Link class="size-3 shrink-0" />
-										<span>Depends on:</span>
+										<span>{messages.dependsOn}</span>
 										<span class="truncate text-foreground">
 											{module.dependencies.map((d) => getDependencyName(d.moduleId)).join(', ')}
 										</span>
@@ -532,7 +543,7 @@
 									<div class="flex items-center gap-1.5 text-muted-foreground">
 										<Zap class="size-3 shrink-0" />
 										<span
-											>{module.eventHooks.length} hook{module.eventHooks.length > 1
+											>{messages.hook(module.eventHooks.length)}{module.eventHooks.length > 1
 												? 's'
 												: ''}</span
 										>
@@ -548,13 +559,13 @@
 					<div class="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
 						<div class="flex min-w-0 flex-wrap items-center gap-1">
 							{#if module.autoStart}
-								<Badge variant="secondary">Auto-start</Badge>
+								<Badge variant="secondary">{messages.autoStartLabel}</Badge>
 							{/if}
 							{#if module.followServerLifecycle}
-								<Badge variant="secondary">Follows server</Badge>
+								<Badge variant="secondary">{messages.followsServer}</Badge>
 							{/if}
 							{#if module.detached}
-								<Badge variant="secondary">Detached</Badge>
+								<Badge variant="secondary">{messages.detached}</Badge>
 							{/if}
 						</div>
 						<div
@@ -565,7 +576,7 @@
 								variant="ghost"
 								class="size-7"
 								onclick={() => openLogsDialog(module)}
-								title="View logs"
+								title={messages.viewLogs}
 							>
 								<Terminal class="size-3.5" />
 							</Button>
@@ -574,7 +585,7 @@
 								variant="ghost"
 								class="size-7"
 								onclick={() => openEditDialog(module)}
-								title="Edit module"
+								title={messages.editModule}
 							>
 								<Settings class="size-3.5" />
 							</Button>
@@ -584,7 +595,7 @@
 								class="size-7 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 								onclick={() => requestDelete(module)}
 								disabled={busy}
-								title="Delete module"
+								title={messages.deleteModule}
 							>
 								<Trash2 class="size-3.5" />
 							</Button>
@@ -598,9 +609,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {deleteTarget?.name ?? 'module'}?"
-	description="This will stop and remove the container and all module data."
-	confirmLabel="Delete module"
+	title={messages.deleteWithName(deleteTarget?.name ?? messages.moduleFallbackLabel)}
+	description={messages.thisWillStopAndRemoveTheContainerAnd}
+	confirmLabel={messages.deleteModule}
 	destructive
 	onConfirm={confirmDelete}
 />

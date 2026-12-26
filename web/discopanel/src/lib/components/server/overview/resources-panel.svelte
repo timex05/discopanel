@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 	import { tpsTone, TONE_TEXT, TONE_BG } from '$lib/server-status';
 	import { formatBytes } from '$lib/utils';
@@ -19,23 +20,29 @@
 
 <div class="flex flex-col overflow-hidden rounded-xl border bg-card">
 	<div class="px-5 pt-4">
-		<span class="stat-label">Resources</span>
+		<span class="stat-label">{messages.resources}</span>
 	</div>
 	<div class="space-y-4 px-5 py-4">
 		<div>
 			<div class="mb-1.5 flex items-baseline justify-between">
-				<span class="text-xs font-medium text-muted-foreground">Memory</span>
+				<span class="text-xs font-medium text-muted-foreground">{messages.memory}</span>
 				{#if memUsageMb > 0}
 					<span class="tabular font-mono text-xs">
-						{(memUsageMb / 1024).toFixed(2)} / {(server.memory / 1024).toFixed(1)} GB
+						{messages.gigabytesUsed({
+							value1: (memUsageMb / 1024).toFixed(2),
+							value2: (server.memory / 1024).toFixed(1)
+						})}
 					</span>
 				{:else if agentHeap}
 					<span class="tabular font-mono text-xs">
-						{(server.heapUsedMb / 1024).toFixed(2)} / {(server.memory / 1024).toFixed(1)} GB
+						{messages.gigabytesUsed({
+							value1: (server.heapUsedMb / 1024).toFixed(2),
+							value2: (server.memory / 1024).toFixed(1)
+						})}
 					</span>
 				{:else}
 					<span class="tabular font-mono text-xs text-muted-foreground">
-						{(server.memory / 1024).toFixed(1)} GB allocated
+						{messages.gbAllocated((server.memory / 1024).toFixed(1))}
 					</span>
 				{/if}
 			</div>
@@ -63,14 +70,14 @@
 			</div>
 			{#if agentHeap}
 				<p class="mt-1 text-[11px] text-muted-foreground">
-					Used {(server.heapUsedMb / 1024).toFixed(2)}G
+					{messages.usedG((server.heapUsedMb / 1024).toFixed(2))}
 				</p>
 			{/if}
 		</div>
 
 		<div>
 			<div class="mb-1.5 flex items-baseline justify-between">
-				<span class="text-xs font-medium text-muted-foreground">CPU</span>
+				<span class="text-xs font-medium text-muted-foreground">{messages.cpuLabel}</span>
 				{#if server.cpuPercent > 0}
 					<span class="tabular font-mono text-xs">{cpuAvg.toFixed(1)}%</span>
 				{:else}
@@ -80,7 +87,7 @@
 			<div
 				class="h-2 overflow-hidden rounded-full bg-muted"
 				title={server.cpuCores > 0
-					? `${server.cpuPercent.toFixed(0)}% total across ${server.cpuCores} cores`
+					? messages.cpuAcrossCores(server.cpuPercent.toFixed(0), server.cpuCores)
 					: undefined}
 			>
 				{#if server.cpuPercent > 0}
@@ -93,7 +100,10 @@
 			<div class="mt-1 flex items-center justify-between gap-2">
 				{#if server.cpuCores > 0 && server.cpuPercent > 0}
 					<p class="text-[11px] text-muted-foreground">
-						{(server.cpuPercent / 100).toFixed(1)} of {server.cpuCores} cores in use
+						{messages.ofCoresInUse({
+							value1: (server.cpuPercent / 100).toFixed(1),
+							cpuCores: server.cpuCores
+						})}
 					</p>
 				{:else}
 					<span></span>
@@ -101,10 +111,10 @@
 				{#if server.cpuThrottlePercent > 5}
 					<span
 						class="flex items-center gap-1 text-[11px] text-status-warn"
-						title="Share of recent CPU periods where the container hit its quota"
+						title={messages.shareOfRecentCPUPeriodsWhereTheContainer}
 					>
 						<AlertTriangle class="size-3" />
-						throttled {server.cpuThrottlePercent.toFixed(0)}%
+						{messages.throttled(server.cpuThrottlePercent.toFixed(0))}
 					</span>
 				{/if}
 			</div>
@@ -112,7 +122,7 @@
 
 		<div>
 			<div class="mb-1.5 flex items-baseline justify-between">
-				<span class="text-xs font-medium text-muted-foreground">Storage</span>
+				<span class="text-xs font-medium text-muted-foreground">{messages.storage}</span>
 				{#if diskUsage > 0}
 					<span class="tabular font-mono text-xs">{formatBytes(diskUsage, 1)}</span>
 				{:else}
@@ -122,7 +132,11 @@
 			<div
 				class="relative h-2 overflow-hidden rounded-full bg-muted"
 				title={diskTotal > 0
-					? `this server ${formatBytes(diskUsage)}, volume ${formatBytes(diskUsed)} of ${formatBytes(diskTotal)} used`
+					? messages.diskBreakdown(
+							formatBytes(diskUsage),
+							formatBytes(diskUsed),
+							formatBytes(diskTotal)
+						)
 					: 'measuring disk usage'}
 			>
 				{#if diskTotal > 0}
@@ -141,28 +155,33 @@
 			<p class="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
 				<span>
 					{#if worldSize > 0}
-						world {formatBytes(worldSize, 1)}
+						{messages.world(formatBytes(worldSize, 1))}
 					{:else if diskUsage > 0}
-						no world saved yet
+						{messages.noWorldSavedYet}
 					{:else}
-						measuring server data...
+						{messages.measuringServerData}
 					{/if}
 				</span>
 				{#if diskTotal > 0}
-					<span>{formatBytes(diskTotal - diskUsed, 1)} free of {formatBytes(diskTotal, 1)}</span>
+					<span
+						>{messages.freeOf({
+							value1: formatBytes(diskTotal - diskUsed, 1),
+							value2: formatBytes(diskTotal, 1)
+						})}</span
+					>
 				{/if}
 			</p>
 		</div>
 
 		<div>
 			<div class="mb-1.5 flex items-baseline justify-between">
-				<span class="text-xs font-medium text-muted-foreground">TPS</span>
+				<span class="text-xs font-medium text-muted-foreground">{messages.tps}</span>
 				{#if server.agentConnected && server.tps > 0}
 					<span class="tabular font-mono text-xs font-semibold {TONE_TEXT[tpsTone(server.tps)]}">
 						{server.tps.toFixed(1)}
 						{#if server.mspt > 0}
 							<span class="ml-1 font-normal text-muted-foreground"
-								>{server.mspt.toFixed(1)}ms/tick</span
+								>{messages.msTick(server.mspt.toFixed(1))}</span
 							>
 						{/if}
 					</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -65,19 +66,18 @@
 	import ServerTasks from '$lib/components/server-tasks.svelte';
 	import ServerModules from '$lib/components/server/ServerModules.svelte';
 
-	const DELETE_WARNING =
-		'This permanently stops and removes the container, deletes all server files and the world, and removes every mod and property.\nThis cannot be undone.';
+	const DELETE_WARNING = messages.thisPermanentlyStopsAndRemovesTheContainerDeletes;
 
 	const TABS = [
-		{ key: 'overview', label: 'Overview' },
-		{ key: 'settings', label: 'Settings' },
-		{ key: 'console', label: 'Console' },
-		{ key: 'files', label: 'Files' },
-		{ key: 'mods', label: 'Mods' },
-		{ key: 'modules', label: 'Modules' },
-		{ key: 'tasks', label: 'Tasks' },
-		{ key: 'network', label: 'Network' },
-		{ key: 'properties', label: 'Properties' }
+		{ key: 'overview', label: messages.overview },
+		{ key: 'settings', label: messages.settings },
+		{ key: 'console', label: messages.console },
+		{ key: 'files', label: messages.files },
+		{ key: 'mods', label: messages.mods },
+		{ key: 'modules', label: messages.modules },
+		{ key: 'tasks', label: messages.tasks },
+		{ key: 'network', label: messages.network },
+		{ key: 'properties', label: messages.properties }
 	] as const;
 	type TabKey = (typeof TABS)[number]['key'];
 
@@ -217,16 +217,18 @@
 			if (serverId !== requestedId) return;
 			// Clear page state if server was deleted elsewhere
 			if (error instanceof ConnectError && error.code === Code.NotFound) {
-				if (server) notify.info(`${server.name} no longer exists`);
+				if (server) notify.info(messages.noLongerExists(server.name));
 				server = null;
 				loading = false;
 				return;
 			}
 			if (!server) {
-				notify.error('Failed to load server');
+				notify.error(messages.failedToLoadServer);
 				loading = false;
 			} else {
-				loadError = `Could not refresh this server (${rpcErrorMessage(error, 'no response')}), retrying...`;
+				loadError = messages.couldNotRefreshThisServerRetrying(
+					rpcErrorMessage(error, messages.noResponse)
+				);
 			}
 		}
 	}
@@ -285,35 +287,30 @@
 	}
 
 	let confirmCopy = $derived.by(() => {
-		const name = server?.name ?? 'this server';
+		const name = server?.name ?? messages.thisServer;
 		const players = server?.playersOnline ?? 0;
-		const kicked =
-			players > 0
-				? `${players} player${players === 1 ? ' is' : 's are'} online and will be disconnected.`
-				: '';
+		const kicked = players > 0 ? messages.disconnectPlayers(players) : '';
 		switch (pendingAction) {
 			case 'stop':
 				return {
-					title: `Stop ${name}?`,
-					description: `${kicked}\nThe world is saved before the server shuts down.`.trim(),
-					label: 'Stop server'
+					title: messages.confirmStop(name),
+					description: messages.theWorldIsSavedBeforeTheServerShuts(kicked).trim(),
+					label: messages.stopServer
 				};
 			case 'restart':
 				return {
-					title: `Restart ${name}?`,
-					description:
-						`${kicked}\nThe server stops, re-applies its configuration and starts again.`.trim(),
-					label: 'Restart'
+					title: messages.confirmRestart(name),
+					description: messages.theServerStopsReAppliesItsConfigurationAnd(kicked).trim(),
+					label: messages.restart
 				};
 			case 'recreate':
 				return {
-					title: `Recreate the container for ${name}?`,
-					description:
-						`The container is destroyed, rebuilt from the current settings and started. World and files are kept. ${kicked}`.trim(),
-					label: 'Recreate container'
+					title: messages.recreateTheContainerFor(name),
+					description: messages.theContainerIsDestroyedRebuiltFromTheCurrent(kicked).trim(),
+					label: messages.recreateContainer
 				};
 			default:
-				return { title: '', description: '', label: 'Confirm' };
+				return { title: '', description: '', label: messages.confirm };
 		}
 	});
 
@@ -325,10 +322,10 @@
 				silentCallOptions
 			);
 			serversStore.removeServer(server.id);
-			notify.success('Server deleted');
+			notify.success(messages.serverDeleted);
 			goto(resolve('/servers'));
 		} catch (error) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete server');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteServer);
 		}
 	}
 
@@ -344,8 +341,8 @@
 			return;
 		}
 		const ok = await copyToClipboard(server.id);
-		if (ok) notify.success('Server ID copied');
-		else notify.error('Failed to copy server ID');
+		if (ok) notify.success(messages.serverIDCopied);
+		else notify.error(messages.failedToCopyServerID);
 	}
 
 	let pinnedJava = $derived(server ? runtimeTagMajor(server.dockerImage) : 0);
@@ -369,15 +366,15 @@
 	// Disable stop while provisioning holds the lifecycle lock
 	let transitionalLabel = $derived.by(() => {
 		if (!server) return null;
-		if (server.status === ServerStatus.STOPPING) return 'Stopping...';
-		if (server.status === ServerStatus.CREATING) return 'Creating...';
-		if (server.status === ServerStatus.PROVISIONING) return 'Provisioning...';
+		if (server.status === ServerStatus.STOPPING) return messages.stopping;
+		if (server.status === ServerStatus.CREATING) return messages.creating;
+		if (server.status === ServerStatus.PROVISIONING) return messages.provisioning;
 		return null;
 	});
 </script>
 
 <svelte:head>
-	<title>{server ? `${server.name} · DiscoPanel` : 'DiscoPanel'}</title>
+	<title>{server ? messages.pageTitle(server.name) : 'DiscoPanel'}</title>
 </svelte:head>
 
 {#if loading && !server}
@@ -410,8 +407,8 @@
 								<span>{srv.mcVersion}</span>
 								{#if srv.slpAvailable && srv.serverVersion && srv.serverVersion !== srv.mcVersion}
 									<span>·</span>
-									<span title="protocol {srv.protocolVersion}">
-										running {srv.serverVersion}
+									<span title={messages.protocolWithProtocolVersion(srv.protocolVersion)}>
+										{messages.running(srv.serverVersion)}
 									</span>
 								{/if}
 								{#if $loaderDisplayName(srv.modLoader)}
@@ -422,8 +419,10 @@
 									<button
 										type="button"
 										class="inline-flex items-center text-status-busy/80 transition-colors hover:text-status-busy"
-										title="Modpack update available: {srv.modpackUpdateVersionName}"
-										aria-label="Modpack update available"
+										title={messages.modpackUpdateAvailableWithModpackUpdateVersionName(
+											srv.modpackUpdateVersionName
+										)}
+										aria-label={messages.modpackUpdateAvailable}
 										onclick={openModpackSettings}
 									>
 										<CircleArrowUp class="size-3.5" />
@@ -434,16 +433,19 @@
 									{#if javaPinDiffers}
 										<span
 											class="cursor-help underline decoration-dotted underline-offset-2"
-											title="Runtime image is pinned to Java {pinnedJava}, this server resolves to Java {resolvedJava}. Select the Java {resolvedJava} runtime in Settings if it fails to start."
+											title={messages.runtimeImageIsPinnedToJavaWithPinnedJavaAndResolvedJava(
+												pinnedJava,
+												resolvedJava
+											)}
 										>
-											Java {pinnedJava} (pinned, resolves to {resolvedJava})
+											{messages.javaPinnedResolvesTo({ pinnedJava, resolvedJava })}
 										</span>
 									{:else}
-										<span>Java {pinnedJava || resolvedJava}</span>
+										<span>{messages.java} {pinnedJava || resolvedJava}</span>
 									{/if}
 								{/if}
 								<span>·</span>
-								<span>created {formatDate(srv.createdAt)}</span>
+								<span>{messages.created(formatDate(srv.createdAt))}</span>
 							</div>
 							{#if srv.description}
 								<p class="mt-1 line-clamp-1 text-xs text-muted-foreground/80">
@@ -471,7 +473,7 @@
 								{:else}
 									<Play class="size-4" />
 								{/if}
-								Start
+								{messages.start}
 							</Button>
 						{/if}
 						{#if !transitionalLabel && canStop(srv.status) && !showStart}
@@ -486,7 +488,7 @@
 								{:else}
 									<Square class="size-4" />
 								{/if}
-								Stop
+								{messages.stop}
 							</Button>
 						{/if}
 						{#if !transitionalLabel && canRestart(srv.status)}
@@ -498,7 +500,7 @@
 								onclick={() => requestAction('restart')}
 							>
 								<RotateCw class="size-4" />
-								Restart
+								{messages.restart}
 							</Button>
 						{/if}
 						<DropdownMenu>
@@ -512,7 +514,7 @@
 										disabled={actionLoading}
 									>
 										<MoreVertical class="size-4" />
-										<span class="sr-only">More actions</span>
+										<span class="sr-only">{messages.moreActions}</span>
 									</Button>
 								{/snippet}
 							</DropdownMenuTrigger>
@@ -525,21 +527,21 @@
 										onclick={() => requestAction('restart')}
 									>
 										<RotateCw class="mr-2 size-4" />
-										Restart
+										{messages.restart}
 									</DropdownMenuItem>
 								{/if}
 								<DropdownMenuItem onclick={() => requestAction('recreate')}>
 									<RefreshCcw class="mr-2 size-4" />
-									Recreate container
+									{messages.recreateContainer}
 								</DropdownMenuItem>
 								<DropdownMenuItem onclick={copyServerId}>
 									<Copy class="mr-2 size-4" />
-									Copy server ID
+									{messages.copyServerID}
 								</DropdownMenuItem>
 								<DropdownMenuSeparator />
 								<DropdownMenuItem variant="destructive" onclick={() => (deleteOpen = true)}>
 									<Trash2 class="mr-2 size-4" />
-									Delete server
+									{messages.deleteServer}
 								</DropdownMenuItem>
 							</DropdownMenuContent>
 						</DropdownMenu>
@@ -608,10 +610,10 @@
 	<div class="flex h-96 items-center justify-center">
 		<EmptyState
 			icon={ServerOff}
-			title="Server not found"
-			description="This server may have been deleted or the link is wrong."
+			title={messages.serverNotFound}
+			description={messages.thisServerMayHaveBeenDeletedOrThe}
 		>
-			<Button onclick={() => goto(resolve('/servers'))}>Back to servers</Button>
+			<Button onclick={() => goto(resolve('/servers'))}>{messages.backToServers}</Button>
 		</EmptyState>
 	</div>
 {/if}
@@ -631,9 +633,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete {server?.name ?? 'server'}?"
+	title={messages.deleteWithName(server?.name ?? messages.serverFallbackLabel)}
 	description={DELETE_WARNING}
-	confirmLabel="Delete server"
+	confirmLabel={messages.deleteServer}
 	destructive
 	requireText={server?.name ?? ''}
 	onConfirm={confirmDelete}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { LineChart } from 'layerchart';
 	import { scaleTime } from 'd3-scale';
@@ -43,7 +44,7 @@
 </script>
 
 {#if points.length > 1 && points.some((p) => p.value > 0)}
-	<div class="h-7 w-24" title="TPS, last hour">
+	<div class="h-7 w-24" title={messages.tpsLastHour}>
 		<LineChart
 			data={points}
 			x="ts"

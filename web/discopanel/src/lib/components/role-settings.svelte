@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { canCreateRoles, canUpdateRoles, canDeleteRoles } from '$lib/stores/auth';
@@ -92,8 +93,8 @@
 	});
 
 	const navItems: { id: PermSection; label: string; icon: typeof Shield }[] = [
-		{ id: 'global', label: 'Global permissions', icon: Shield },
-		{ id: 'scoped', label: 'Scoped permissions', icon: Target }
+		{ id: 'global', label: messages.globalPermissions, icon: Shield },
+		{ id: 'scoped', label: messages.scopedPermissions, icon: Target }
 	];
 
 	let scopeableResources = $derived([...new Set(availableObjects.map((o) => o.resource))]);
@@ -163,7 +164,7 @@
 			}
 			permissionMatrix = matrix;
 		} catch (error: unknown) {
-			notify.error('Failed to load roles');
+			notify.error(messages.failedToLoadRoles);
 			console.error(error);
 		} finally {
 			loading = false;
@@ -172,7 +173,7 @@
 
 	async function createRole() {
 		if (!newRoleForm.name) {
-			notify.error('Role name is required');
+			notify.error(messages.roleNameIsRequired);
 			return;
 		}
 
@@ -184,18 +185,18 @@
 			});
 			await rpcClient.role.createRole(request);
 
-			notify.success('Role created successfully');
+			notify.success(messages.roleCreatedSuccessfully);
 			showCreateDialog = false;
 			newRoleForm = { name: '', description: '', isDefault: false };
 			await loadRoles();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to create role');
+			notify.error(error instanceof Error ? error.message : messages.failedToCreateRole);
 		}
 	}
 
 	function requestDelete(role: Role) {
 		if (role.isSystem) {
-			notify.error('Cannot delete system roles');
+			notify.error(messages.cannotDeleteSystemRoles);
 			return;
 		}
 		deleteTarget = role;
@@ -210,10 +211,10 @@
 			const request = create(DeleteRoleRequestSchema, { id: role.id });
 			await rpcClient.role.deleteRole(request);
 
-			notify.success('Role deleted successfully');
+			notify.success(messages.roleDeletedSuccessfully);
 			await loadRoles();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete role');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteRole);
 		}
 	}
 
@@ -266,12 +267,12 @@
 			});
 			await rpcClient.role.updatePermissions(request);
 
-			notify.success('Permissions updated');
+			notify.success(messages.permissionsUpdated);
 			showPermissionsDialog = false;
 			editingRole = null;
 			await loadRoles();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to update permissions');
+			notify.error(error instanceof Error ? error.message : messages.failedToUpdatePermissions);
 		} finally {
 			savingPermissions = false;
 		}
@@ -337,13 +338,15 @@
 <section class="overflow-hidden rounded-xl border bg-card">
 	<header class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
 		<div class="min-w-0">
-			<h3 class="text-sm font-semibold">Roles</h3>
-			<p class="mt-0.5 text-xs text-muted-foreground">Group permissions and assign them to users</p>
+			<h3 class="text-sm font-semibold">{messages.roles}</h3>
+			<p class="mt-0.5 text-xs text-muted-foreground">
+				{messages.groupPermissionsAndAssignThemToUsers}
+			</p>
 		</div>
 		{#if canCreate}
 			<Button size="sm" onclick={() => (showCreateDialog = true)}>
 				<Plus class="size-4" />
-				Create role
+				{messages.createRole}
 			</Button>
 		{/if}
 	</header>
@@ -356,12 +359,12 @@
 		<Table>
 			<TableHeader>
 				<TableRow>
-					<TableHead>Role</TableHead>
-					<TableHead>Type</TableHead>
-					<TableHead>Default</TableHead>
-					<TableHead>Permissions</TableHead>
+					<TableHead>{messages.role}</TableHead>
+					<TableHead>{messages.type}</TableHead>
+					<TableHead>{messages.default}</TableHead>
+					<TableHead>{messages.permissions}</TableHead>
 					{#if canDelete}
-						<TableHead class="text-right">Actions</TableHead>
+						<TableHead class="text-right">{messages.actions}</TableHead>
 					{/if}
 				</TableRow>
 			</TableHeader>
@@ -378,19 +381,19 @@
 						</TableCell>
 						<TableCell>
 							{#if role.isSystem}
-								<Badge variant="secondary">System</Badge>
+								<Badge variant="secondary">{messages.system}</Badge>
 							{:else}
-								<Badge variant="outline">Custom</Badge>
+								<Badge variant="outline">{messages.custom}</Badge>
 							{/if}
 						</TableCell>
 						<TableCell>
 							{#if role.isDefault}
 								<span
 									class="inline-flex items-center gap-1 text-xs font-medium text-status-ok"
-									title="Assigned to new users automatically"
+									title={messages.assignedToNewUsersAutomatically}
 								>
 									<Check class="size-3.5" />
-									Default
+									{messages.default}
 								</span>
 							{:else}
 								<span class="text-xs text-muted-foreground">--</span>
@@ -403,7 +406,7 @@
 									class="gap-1 border-status-danger/25 bg-status-danger/10 text-status-danger"
 								>
 									<ShieldCheck class="size-3" />
-									Full access
+									{messages.fullAccess}
 								</Badge>
 							{:else if canUpdate}
 								<Button
@@ -413,14 +416,15 @@
 									onclick={() => openPermissionsDialog(role)}
 								>
 									<Pencil class="size-3" />
-									Edit
+									{messages.edit}
 									<span class="tabular text-muted-foreground">
 										{role.permissions?.length || 0}
 									</span>
 								</Button>
 							{:else}
 								<span class="text-sm text-muted-foreground">
-									{role.permissions?.length || 0} permissions
+									{role.permissions?.length || 0}
+									{messages.permissionsLowercase}
 								</span>
 							{/if}
 						</TableCell>
@@ -431,7 +435,7 @@
 										size="icon"
 										variant="ghost"
 										class="size-8 text-status-danger opacity-60 transition-opacity group-hover:opacity-100 hover:bg-status-danger/10 hover:text-status-danger"
-										title="Delete role"
+										title={messages.deleteRole}
 										onclick={() => requestDelete(role)}
 									>
 										<Trash2 class="size-4" />
@@ -449,15 +453,15 @@
 <Dialog open={showCreateDialog} onOpenChange={(open) => (showCreateDialog = open)}>
 	<DialogContent class="sm:max-w-md">
 		<DialogHeader>
-			<DialogTitle>Create role</DialogTitle>
+			<DialogTitle>{messages.createRole}</DialogTitle>
 			<DialogDescription>
-				Custom role with its own permission set, editable after creation.
+				{messages.customRoleWithItsOwnPermissionSetEditable}
 			</DialogDescription>
 		</DialogHeader>
 
 		<div class="space-y-4">
 			<div class="space-y-2">
-				<Label for="role-name">Role name</Label>
+				<Label for="role-name">{messages.roleName}</Label>
 				<Input
 					id="role-name"
 					type="text"
@@ -467,21 +471,21 @@
 				/>
 			</div>
 			<div class="space-y-2">
-				<Label for="role-desc">Description</Label>
+				<Label for="role-desc">{messages.description}</Label>
 				<Input
 					id="role-desc"
 					type="text"
 					bind:value={newRoleForm.description}
-					placeholder="What this role is for"
+					placeholder={messages.whatThisRoleIsFor}
 				/>
 			</div>
 			<label
 				class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-sm"
 			>
 				<span>
-					Default role
+					{messages.defaultRole}
 					<span class="block text-xs font-normal text-muted-foreground">
-						Assigned to new users automatically
+						{messages.assignedToNewUsersAutomatically}
 					</span>
 				</span>
 				<Switch
@@ -492,10 +496,11 @@
 		</div>
 
 		<DialogFooter>
-			<Button variant="outline" onclick={() => (showCreateDialog = false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (showCreateDialog = false)}>{messages.cancel}</Button
+			>
 			<Button onclick={createRole} disabled={!newRoleForm.name.trim()}>
 				<Plus class="size-4" />
-				Create role
+				{messages.createRole}
 			</Button>
 		</DialogFooter>
 	</DialogContent>
@@ -517,7 +522,7 @@
 						<div class="min-w-0 flex-1">
 							<h3 class="truncate text-sm font-semibold">{editingRole?.name}</h3>
 							<p class="text-xs text-muted-foreground">
-								{editingRole?.isSystem ? 'System role' : 'Custom role'}
+								{editingRole?.isSystem ? messages.systemRole : messages.customRole}
 							</p>
 						</div>
 					</div>
@@ -544,8 +549,7 @@
 
 				<div class="border-t p-3">
 					<p class="text-xs leading-relaxed text-muted-foreground">
-						Global permissions apply to all objects. Scoped permissions target specific objects like
-						individual servers.
+						{messages.globalPermissionsApplyToAllObjectsScopedPermissions}
 					</p>
 				</div>
 			</div>
@@ -554,13 +558,13 @@
 				<div class="flex items-center justify-between gap-3 border-b bg-muted/30 px-5 py-3.5">
 					<div class="min-w-0">
 						<h2 class="text-sm font-semibold">
-							{#if activeSection === 'global'}Global permissions
-							{:else}Scoped permissions
+							{#if activeSection === 'global'}{messages.globalPermissions}
+							{:else}{messages.scopedPermissions}
 							{/if}
 						</h2>
 						<p class="mt-0.5 truncate text-xs text-muted-foreground">
-							{#if activeSection === 'global'}Toggle access to resources and their actions
-							{:else}Grant access to specific objects instead of all objects of a type
+							{#if activeSection === 'global'}{messages.toggleAccessToResourcesAndTheirActions}
+							{:else}{messages.grantAccessToSpecificObjectsInsteadOfAll}
 							{/if}
 						</p>
 					</div>
@@ -581,7 +585,7 @@
 								<TableHeader>
 									<TableRow class="bg-muted/50">
 										<TableHead class="sticky left-0 z-10 w-50 border-r bg-muted/50">
-											Resource
+											{messages.resource}
 										</TableHead>
 										{#each allActions as action (action)}
 											<TableHead class="px-3 text-center">
@@ -634,8 +638,8 @@
 					{:else if scopeableResources.length === 0}
 						<EmptyState
 							icon={Target}
-							title="No scopeable resources"
-							description="No objects exist yet to scope permissions to. Create resources like servers first."
+							title={messages.noScopeableResources}
+							description={messages.noObjectsExistYetToScopePermissionsTo}
 							class="rounded-xl border border-dashed"
 						/>
 					{:else}
@@ -655,7 +659,7 @@
 									>
 										{formatResourceName(res)}
 										{#if isForeign}
-											<span class="opacity-60">via {formatResourceName(source)}</span>
+											<span class="opacity-60">{messages.via(formatResourceName(source))}</span>
 										{/if}
 										<span class="tabular opacity-75">{objectCount}</span>
 									</button>
@@ -668,10 +672,15 @@
 								{#if filteredObjects.length === 0}
 									<EmptyState
 										icon={ShieldAlert}
-										title="No {formatResourceName(activeForeign ? activeSource : scopedResource)}"
+										title={messages.noWithValue(
+											formatResourceName(activeForeign ? activeSource : scopedResource)
+										)}
 										description={activeForeign
-											? `No ${formatResourceName(activeSource)} exist to scope ${formatResourceName(scopedResource)} permissions.`
-											: `No ${formatResourceName(scopedResource)} exist yet to scope permissions to.`}
+											? messages.noScopeSources(
+													formatResourceName(activeSource),
+													formatResourceName(scopedResource)
+												)
+											: messages.noScopeTargets(formatResourceName(scopedResource))}
 										class="rounded-xl border border-dashed"
 									/>
 								{:else}
@@ -687,7 +696,7 @@
 															<div
 																class="text-[10px] font-normal text-muted-foreground normal-case"
 															>
-																scoping {formatResourceName(scopedResource)}
+																{messages.scoping(formatResourceName(scopedResource))}
 															</div>
 														{/if}
 													</TableHead>
@@ -702,7 +711,7 @@
 															</span>
 															{#if coveredByGlobal}
 																<div class="text-[9px] font-normal text-muted-foreground">
-																	(global)
+																	{messages.global}
 																</div>
 															{/if}
 														</TableHead>
@@ -743,8 +752,8 @@
 							{:else}
 								<EmptyState
 									icon={Target}
-									title="No resource selected"
-									description="Select a resource type above to manage scoped permissions"
+									title={messages.noResourceSelected}
+									description={messages.selectAResourceTypeAboveToManageScoped}
 									class="rounded-xl border border-dashed"
 								/>
 							{/if}
@@ -754,15 +763,15 @@
 
 				<div class="flex items-center justify-end gap-2 border-t bg-muted/30 px-5 py-3.5">
 					<Button variant="outline" size="sm" onclick={() => (showPermissionsDialog = false)}>
-						Cancel
+						{messages.cancel}
 					</Button>
 					<Button size="sm" onclick={savePermissions} disabled={savingPermissions}>
 						{#if savingPermissions}
 							<Loader2 class="size-4 animate-spin" />
-							Saving...
+							{messages.saving}
 						{:else}
 							<Save class="size-4" />
-							Save permissions
+							{messages.savePermissions}
 						{/if}
 					</Button>
 				</div>
@@ -773,9 +782,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete role {deleteTarget?.name ?? ''}?"
-	description="Users assigned this role lose its permissions."
-	confirmLabel="Delete role"
+	title={messages.deleteRoleWithName(deleteTarget?.name ?? '')}
+	description={messages.usersAssignedThisRoleLoseItsPermissions}
+	confirmLabel={messages.deleteRole}
 	destructive
 	onConfirm={confirmDelete}
 />

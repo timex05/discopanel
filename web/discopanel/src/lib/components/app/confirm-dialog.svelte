@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import {
 		AlertDialog,
 		AlertDialogContent,
@@ -18,7 +19,7 @@
 		open = $bindable(false),
 		title,
 		description = '',
-		confirmLabel = 'Confirm',
+		confirmLabel = messages.confirm,
 		destructive = false,
 		requireText = '',
 		onConfirm,
@@ -68,13 +69,14 @@
 		{#if requireText}
 			<div class="space-y-2">
 				<Label for="confirm-text" class="text-sm text-muted-foreground">
-					Type <span class="font-mono font-semibold text-foreground">{requireText}</span> to confirm
+					{messages.type} <span class="font-mono font-semibold text-foreground">{requireText}</span>
+					{messages.toConfirm}
 				</Label>
 				<Input id="confirm-text" bind:value={typed} autocomplete="off" spellcheck={false} />
 			</div>
 		{/if}
 		<AlertDialogFooter>
-			<AlertDialogCancel disabled={working}>Cancel</AlertDialogCancel>
+			<AlertDialogCancel disabled={working}>{messages.cancel}</AlertDialogCancel>
 			<Button
 				variant={destructive ? 'destructive' : 'default'}
 				disabled={blocked}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { authStore, canCreateUsers, canUpdateUsers, canDeleteUsers } from '$lib/stores/auth';
@@ -118,7 +119,7 @@
 			users = usersResponse.users;
 			availableRoles = rolesResponse.roles;
 		} catch (error: unknown) {
-			notify.error('Failed to load users');
+			notify.error(messages.failedToLoadUsers);
 			console.error(error);
 		} finally {
 			loading = false;
@@ -148,12 +149,12 @@
 
 	async function createUser() {
 		if (!newUserForm.username || !newUserForm.password) {
-			notify.error('Username and password are required');
+			notify.error(messages.usernameAndPasswordAreRequired);
 			return;
 		}
 
 		if (newUserForm.password.length < 8) {
-			notify.error('Password must be at least 8 characters');
+			notify.error(messages.passwordMustBeAtLeast8Characters);
 			return;
 		}
 
@@ -167,7 +168,7 @@
 			});
 			await rpcClient.user.createUser(request);
 
-			notify.success('User created successfully');
+			notify.success(messages.userCreatedSuccessfully);
 			showCreateDialog = false;
 			newUserForm = {
 				username: '',
@@ -177,7 +178,7 @@
 			};
 			await loadUsers();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to create user');
+			notify.error(error instanceof Error ? error.message : messages.failedToCreateUser);
 		} finally {
 			savingUser = false;
 		}
@@ -196,12 +197,12 @@
 			});
 			await rpcClient.user.updateUser(request);
 
-			notify.success('User updated successfully');
+			notify.success(messages.userUpdatedSuccessfully);
 			showEditDialog = false;
 			editingUser = null;
 			await loadUsers();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to update user');
+			notify.error(error instanceof Error ? error.message : messages.failedToUpdateUser);
 		} finally {
 			savingUser = false;
 		}
@@ -220,10 +221,10 @@
 			const request = create(DeleteUserRequestSchema, { id: user.id });
 			await rpcClient.user.deleteUser(request);
 
-			notify.success('User deleted successfully');
+			notify.success(messages.userDeletedSuccessfully);
 			await loadUsers();
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to delete user');
+			notify.error(error instanceof Error ? error.message : messages.failedToDeleteUser);
 		}
 	}
 
@@ -257,26 +258,29 @@
 				expiresUnit: 'hours'
 			};
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to create invite');
+			notify.error(error instanceof Error ? error.message : messages.failedToCreateInvite);
 		} finally {
 			creatingInvite = false;
 		}
 		if (!inviteUrl) return;
 		// Show invite link even if clipboard copy fails
 		const copied = await copyToClipboard(inviteUrl);
-		notify.success(copied ? 'Invite created and URL copied' : 'Invite created, copy this link', {
-			description: inviteUrl,
-			duration: 15000
-		});
+		notify.success(
+			copied ? messages.inviteCreatedAndURLCopied : messages.inviteCreatedCopyThisLink,
+			{
+				description: inviteUrl,
+				duration: 15000
+			}
+		);
 	}
 
 	async function copyInviteUrl(code: string) {
 		const url = `${window.location.origin}/login?invite=${code}`;
 		const copied = await copyToClipboard(url);
 		if (copied) {
-			notify.success('Invite URL copied to clipboard');
+			notify.success(messages.inviteURLCopiedToClipboard);
 		} else {
-			notify.info('Copy this invite link', { description: url, duration: 15000 });
+			notify.info(messages.copyThisInviteLink, { description: url, duration: 15000 });
 		}
 	}
 
@@ -287,9 +291,9 @@
 				silentCallOptions
 			);
 			invites = invites.filter((i) => i.id !== id);
-			notify.success('Invite revoked');
+			notify.success(messages.inviteRevoked);
 		} catch (error: unknown) {
-			notify.error(error instanceof Error ? error.message : 'Failed to revoke invite');
+			notify.error(error instanceof Error ? error.message : messages.failedToRevokeInvite);
 		}
 	}
 
@@ -360,8 +364,8 @@
 			class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3"
 		>
 			<div class="min-w-0">
-				<h3 class="text-sm font-semibold">Users</h3>
-				<p class="mt-0.5 text-xs text-muted-foreground">Accounts and role assignments</p>
+				<h3 class="text-sm font-semibold">{messages.users}</h3>
+				<p class="mt-0.5 text-xs text-muted-foreground">{messages.accountsAndRoleAssignments}</p>
 			</div>
 			{#if canCreate}
 				<Button
@@ -372,7 +376,7 @@
 					}}
 				>
 					<UserPlus class="size-4" />
-					Add user
+					{messages.addUser}
 				</Button>
 			{/if}
 		</header>
@@ -382,17 +386,17 @@
 				<Loader2 class="size-8 animate-spin text-muted-foreground" />
 			</div>
 		{:else if users.length === 0}
-			<EmptyState icon={Users} title="No users found" />
+			<EmptyState icon={Users} title={messages.noUsersFound} />
 		{:else}
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead>User</TableHead>
-						<TableHead>Roles</TableHead>
-						<TableHead>Status</TableHead>
-						<TableHead>Created</TableHead>
+						<TableHead>{messages.user}</TableHead>
+						<TableHead>{messages.roles}</TableHead>
+						<TableHead>{messages.status}</TableHead>
+						<TableHead>{messages.createdLabel}</TableHead>
 						{#if canUpdate || canDelete}
-							<TableHead class="text-right">Actions</TableHead>
+							<TableHead class="text-right">{messages.actions}</TableHead>
 						{/if}
 					</TableRow>
 				</TableHeader>
@@ -411,7 +415,9 @@
 										<p class="flex items-center gap-1.5 truncate text-sm font-medium">
 											{user.username}
 											{#if isSelf}
-												<span class="text-[10px] font-normal text-muted-foreground">(you)</span>
+												<span class="text-[10px] font-normal text-muted-foreground"
+													>{messages.you}</span
+												>
 											{/if}
 											{#if user.authProvider && user.authProvider !== AuthProvider.LOCAL}
 												<Badge variant="outline" class="text-[10px]">
@@ -433,7 +439,7 @@
 										</Badge>
 									{/each}
 									{#if !user.roles?.length}
-										<span class="text-sm text-muted-foreground">None</span>
+										<span class="text-sm text-muted-foreground">{messages.none}</span>
 									{/if}
 								</div>
 							</TableCell>
@@ -443,19 +449,19 @@
 										variant="outline"
 										class="border-status-ok/25 bg-status-ok/10 text-status-ok"
 									>
-										Active
+										{messages.active}
 									</Badge>
 								{:else}
 									<Badge
 										variant="outline"
 										class="border-status-danger/25 bg-status-danger/10 text-status-danger"
 									>
-										Inactive
+										{messages.inactive}
 									</Badge>
 								{/if}
 							</TableCell>
 							<TableCell class="text-sm whitespace-nowrap text-muted-foreground">
-								{user.createdAt ? formatDateTime(user.createdAt) : 'Unknown'}
+								{user.createdAt ? formatDateTime(user.createdAt) : messages.unknown}
 							</TableCell>
 							{#if canUpdate || canDelete}
 								<TableCell class="text-right">
@@ -467,7 +473,7 @@
 												size="icon"
 												variant="ghost"
 												class="size-8"
-												title="Edit user"
+												title={messages.editUser}
 												onclick={() => openEditDialog(user)}
 											>
 												<Pencil class="size-4" />
@@ -478,7 +484,7 @@
 												size="icon"
 												variant="ghost"
 												class="size-8 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
-												title="Delete user"
+												title={messages.deleteUser}
 												onclick={() => requestDelete(user)}
 												disabled={isSelf}
 											>
@@ -500,8 +506,8 @@
 			class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3"
 		>
 			<div class="min-w-0">
-				<h3 class="text-sm font-semibold">Invite links</h3>
-				<p class="mt-0.5 text-xs text-muted-foreground">Controlled registration via URLs</p>
+				<h3 class="text-sm font-semibold">{messages.inviteLinks}</h3>
+				<p class="mt-0.5 text-xs text-muted-foreground">{messages.controlledRegistrationViaURLs}</p>
 			</div>
 			{#if canCreate}
 				<Button
@@ -513,7 +519,7 @@
 					}}
 				>
 					<TicketPlus class="size-4" />
-					New invite
+					{messages.newInvite}
 				</Button>
 			{/if}
 		</header>
@@ -525,8 +531,8 @@
 		{:else if invites.length === 0}
 			<EmptyState
 				icon={TicketPlus}
-				title="No invite links yet"
-				description="Create one to allow controlled registration."
+				title={messages.noInviteLinksYet}
+				description={messages.createOneToAllowControlledRegistration}
 			/>
 		{:else}
 			<div class="divide-y">
@@ -535,12 +541,14 @@
 					<div class="group px-4 py-3">
 						<div class="flex items-center justify-between gap-2">
 							<div class="flex min-w-0 items-center gap-2">
-								<span class="truncate text-sm font-medium">{invite.description || 'Untitled'}</span>
+								<span class="truncate text-sm font-medium"
+									>{invite.description || messages.untitled}</span
+								>
 								<Badge variant={getStatusVariant(status)} class="shrink-0 text-[10px]">
 									{status}
 								</Badge>
 								{#if invite.hasPin}
-									<Badge variant="outline" class="shrink-0 text-[10px]">PIN</Badge>
+									<Badge variant="outline" class="shrink-0 text-[10px]">{messages.pin}</Badge>
 								{/if}
 							</div>
 							<div
@@ -551,7 +559,7 @@
 									size="icon"
 									class="size-7"
 									onclick={() => copyInviteUrl(invite.code)}
-									title="Copy invite URL"
+									title={messages.copyInviteURL}
 								>
 									<Copy class="size-3.5" />
 								</Button>
@@ -561,7 +569,7 @@
 										size="icon"
 										class="size-7 text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
 										onclick={() => deleteInvite(invite.id)}
-										title="Revoke invite"
+										title={messages.revokeInvite}
 									>
 										<Trash2 class="size-3.5" />
 									</Button>
@@ -572,7 +580,8 @@
 							class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground"
 						>
 							<span class="tabular">
-								{invite.useCount}{invite.maxUses > 0 ? `/${invite.maxUses}` : '/∞'} uses
+								{invite.useCount}{invite.maxUses > 0 ? `/${invite.maxUses}` : '/∞'}
+								{messages.uses}
 							</span>
 							{#if invite.roles && invite.roles.length > 0}
 								<span class="text-muted-foreground/50">·</span>
@@ -581,7 +590,7 @@
 							{#if invite.expiresAt}
 								<span class="text-muted-foreground/50">·</span>
 								<span>
-									expires {formatDate(invite.expiresAt)}
+									{messages.expiresOn(formatDate(invite.expiresAt))}
 								</span>
 							{/if}
 						</div>
@@ -595,47 +604,48 @@
 <Dialog open={showCreateDialog} onOpenChange={(open) => (showCreateDialog = open)}>
 	<DialogContent class="sm:max-w-md">
 		<DialogHeader>
-			<DialogTitle>Create user</DialogTitle>
+			<DialogTitle>{messages.createUser}</DialogTitle>
 			<DialogDescription>
-				Local account with password authentication. Roles control what the user can access.
+				{messages.localAccountWithPasswordAuthenticationRolesControlWhat}
 			</DialogDescription>
 		</DialogHeader>
 
 		<div class="space-y-4">
 			<div class="space-y-2">
-				<Label for="new-username">Username</Label>
+				<Label for="new-username">{messages.username}</Label>
 				<Input
 					id="new-username"
 					type="text"
 					bind:value={newUserForm.username}
-					placeholder="username"
+					placeholder={messages.usernameLowercase}
 					required
 				/>
 			</div>
 			<div class="space-y-2">
 				<Label for="new-email">
-					Email <span class="text-xs font-normal text-muted-foreground">(optional)</span>
+					{messages.email}
+					<span class="text-xs font-normal text-muted-foreground">{messages.optional}</span>
 				</Label>
 				<Input
 					id="new-email"
 					type="email"
 					bind:value={newUserForm.email}
-					placeholder="user@example.com"
+					placeholder={messages.userExampleCom}
 				/>
 			</div>
 			<div class="space-y-2">
-				<Label for="new-password">Password</Label>
+				<Label for="new-password">{messages.password}</Label>
 				<Input
 					id="new-password"
 					type="password"
 					bind:value={newUserForm.password}
-					placeholder="Minimum 8 characters"
+					placeholder={messages.minimum8Characters}
 					required
 				/>
-				<p class="text-xs text-muted-foreground">The user can change their password later</p>
+				<p class="text-xs text-muted-foreground">{messages.theUserCanChangeTheirPasswordLater}</p>
 			</div>
 			<div class="space-y-2">
-				<Label>Roles</Label>
+				<Label>{messages.roles}</Label>
 				{@render rolePicker(
 					newUserForm,
 					availableRoles.map((r) => r.name),
@@ -646,7 +656,7 @@
 
 		<DialogFooter>
 			<Button variant="outline" onclick={() => (showCreateDialog = false)} disabled={savingUser}>
-				Cancel
+				{messages.cancel}
 			</Button>
 			<Button
 				onclick={createUser}
@@ -657,7 +667,7 @@
 				{:else}
 					<UserPlus class="size-4" />
 				{/if}
-				Create user
+				{messages.createUser}
 			</Button>
 		</DialogFooter>
 	</DialogContent>
@@ -666,27 +676,27 @@
 <Dialog open={showEditDialog} onOpenChange={(open) => (showEditDialog = open)}>
 	<DialogContent class="sm:max-w-md">
 		<DialogHeader>
-			<DialogTitle>Edit {editingUser?.username ?? 'user'}</DialogTitle>
+			<DialogTitle>{messages.edit} {editingUser?.username ?? 'user'}</DialogTitle>
 			<DialogDescription>
 				{editingUser?.authProvider && editingUser.authProvider !== AuthProvider.LOCAL
-					? `Managed by ${enumLabel(AuthProviderSchema, editingUser.authProvider)}. `
-					: ''}Role and status changes take effect immediately.
+					? messages.managedByProvider(enumLabel(AuthProviderSchema, editingUser.authProvider))
+					: ''}{messages.roleAndStatusChangesTakeEffectImmediately}
 			</DialogDescription>
 		</DialogHeader>
 
 		{#if editingUser}
 			<div class="space-y-4">
 				<div class="space-y-2">
-					<Label for="edit-email">Email</Label>
+					<Label for="edit-email">{messages.email}</Label>
 					<Input
 						id="edit-email"
 						type="email"
 						bind:value={editUserForm.email}
-						placeholder="user@example.com"
+						placeholder={messages.userExampleCom}
 					/>
 				</div>
 				<div class="space-y-2">
-					<Label>Roles</Label>
+					<Label>{messages.roles}</Label>
 					{@render rolePicker(
 						editUserForm,
 						availableRoles.map((r) => r.name),
@@ -697,9 +707,9 @@
 					class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-sm"
 				>
 					<span>
-						Account active
+						{messages.accountActive}
 						<span class="block text-xs font-normal text-muted-foreground">
-							Inactive accounts cannot log in
+							{messages.inactiveAccountsCannotLogIn}
 						</span>
 					</span>
 					<Switch
@@ -712,7 +722,7 @@
 
 		<DialogFooter>
 			<Button variant="outline" onclick={() => (showEditDialog = false)} disabled={savingUser}>
-				Cancel
+				{messages.cancel}
 			</Button>
 			<Button onclick={updateUser} disabled={savingUser}>
 				{#if savingUser}
@@ -720,7 +730,7 @@
 				{:else}
 					<Save class="size-4" />
 				{/if}
-				Save changes
+				{messages.saveChanges}
 			</Button>
 		</DialogFooter>
 	</DialogContent>
@@ -729,16 +739,15 @@
 <Dialog open={showCreateInviteDialog} onOpenChange={(open) => (showCreateInviteDialog = open)}>
 	<DialogContent class="sm:max-w-md">
 		<DialogHeader>
-			<DialogTitle>Create invite</DialogTitle>
+			<DialogTitle>{messages.createInvite}</DialogTitle>
 			<DialogDescription>
-				Generates a registration URL and copies it to your clipboard. Selected roles apply
-				automatically on signup.
+				{messages.generatesARegistrationURLAndCopiesItTo}
 			</DialogDescription>
 		</DialogHeader>
 
 		<div class="space-y-4">
 			<div class="space-y-2">
-				<Label for="invite-desc">Description</Label>
+				<Label for="invite-desc">{messages.description}</Label>
 				<Input
 					id="invite-desc"
 					bind:value={newInviteForm.description}
@@ -748,7 +757,7 @@
 			</div>
 
 			<div class="space-y-2">
-				<Label>Roles</Label>
+				<Label>{messages.roles}</Label>
 				<div class="flex flex-wrap gap-1.5">
 					{#each inviteRoleNames as role (role)}
 						<button
@@ -768,30 +777,30 @@
 						</button>
 					{/each}
 				</div>
-				<p class="text-xs text-muted-foreground">If none selected, default roles are used</p>
+				<p class="text-xs text-muted-foreground">{messages.ifNoneSelectedDefaultRolesAreUsed}</p>
 			</div>
 
 			<div class="grid grid-cols-2 gap-4">
 				<div class="space-y-2">
-					<Label for="invite-max-uses">Max uses</Label>
+					<Label for="invite-max-uses">{messages.maxUses}</Label>
 					<Input
 						id="invite-max-uses"
 						type="number"
 						min="1"
 						bind:value={newInviteForm.maxUses}
-						placeholder="Unlimited"
+						placeholder={messages.unlimited}
 						disabled={creatingInvite}
 					/>
 				</div>
 				<div class="space-y-2">
-					<Label>Expiration</Label>
+					<Label>{messages.expiration}</Label>
 					<div class="flex gap-2">
 						<Input
 							type="number"
 							min="1"
 							class="min-w-0 flex-1"
 							bind:value={newInviteForm.expiresValue}
-							placeholder="Never"
+							placeholder={messages.never}
 							disabled={creatingInvite}
 						/>
 						<Select
@@ -806,9 +815,9 @@
 								<span class="capitalize">{newInviteForm.expiresUnit}</span>
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="hours">Hours</SelectItem>
-								<SelectItem value="days">Days</SelectItem>
-								<SelectItem value="weeks">Weeks</SelectItem>
+								<SelectItem value="hours">{messages.hoursLabel}</SelectItem>
+								<SelectItem value="days">{messages.daysLabel}</SelectItem>
+								<SelectItem value="weeks">{messages.weeks}</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
@@ -817,13 +826,14 @@
 
 			<div class="space-y-2">
 				<Label for="invite-pin">
-					PIN protection <span class="text-xs font-normal text-muted-foreground">(optional)</span>
+					{messages.pinProtection}
+					<span class="text-xs font-normal text-muted-foreground">{messages.optional}</span>
 				</Label>
 				<Input
 					id="invite-pin"
 					type="password"
 					bind:value={newInviteForm.pin}
-					placeholder="Users must enter this PIN to register"
+					placeholder={messages.usersMustEnterThisPINToRegister}
 					disabled={creatingInvite}
 				/>
 			</div>
@@ -835,15 +845,15 @@
 				onclick={() => (showCreateInviteDialog = false)}
 				disabled={creatingInvite}
 			>
-				Cancel
+				{messages.cancel}
 			</Button>
 			<Button onclick={createInvite} disabled={creatingInvite}>
 				{#if creatingInvite}
 					<Loader2 class="size-4 animate-spin" />
-					Creating...
+					{messages.creating}
 				{:else}
 					<TicketPlus class="size-4" />
-					Create & copy URL
+					{messages.createCopyURL}
 				{/if}
 			</Button>
 		</DialogFooter>
@@ -852,9 +862,9 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title="Delete user {deleteTarget?.username ?? ''}?"
-	description="The account is removed permanently and cannot log in again."
-	confirmLabel="Delete user"
+	title={messages.deleteUserWithUsername(deleteTarget?.username ?? '')}
+	description={messages.theAccountIsRemovedPermanentlyAndCannotLog}
+	confirmLabel={messages.deleteUser}
 	destructive
 	onConfirm={confirmDelete}
 />

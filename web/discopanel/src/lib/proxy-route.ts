@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import {
 	ProxyRouteState,
 	ProxyRouteStateSchema,
@@ -12,7 +13,7 @@ export function routeStateLabel(route: ProxyRoute): string {
 			return enumLabel(ProxyRouteStateSchema, ProxyRouteState.STARTING);
 		case ProxyRouteState.OFFLINE:
 			return route.wakeable
-				? 'Wakes on join'
+				? messages.wakesOnJoin
 				: enumLabel(ProxyRouteStateSchema, ProxyRouteState.OFFLINE);
 		default:
 			return enumLabel(ProxyRouteStateSchema, ProxyRouteState.ONLINE);
@@ -46,23 +47,23 @@ export function routeStateText(route: ProxyRoute): string {
 export function routeStatsSummary(route: ProxyRoute): string {
 	const parts: string[] = [];
 	if (route.activeConnections > 0n) {
-		parts.push(`${route.activeConnections} connected`);
+		parts.push(messages.connected(route.activeConnections));
 	}
 	if (route.totalConnections > 0n) {
-		parts.push(`${route.totalConnections} total`);
+		parts.push(messages.total(route.totalConnections));
 	}
 	const bytes = Number(route.bytesToBackend) + Number(route.bytesToClient);
 	if (bytes > 0) {
 		parts.push(formatBytes(bytes));
 	}
 	if (route.logins > 0n) {
-		parts.push(`${route.logins} logins`);
+		parts.push(messages.logins(route.logins));
 	}
 	if (route.statusPings > 0n) {
-		parts.push(`${route.statusPings} pings`);
+		parts.push(messages.pings(route.statusPings));
 	}
 	if (route.wakes > 0n) {
-		parts.push(`${route.wakes} wakes`);
+		parts.push(messages.wakes(route.wakes));
 	}
 	if (route.lastProtocolVersion > 0) {
 		parts.push(`proto ${route.lastProtocolVersion}`);

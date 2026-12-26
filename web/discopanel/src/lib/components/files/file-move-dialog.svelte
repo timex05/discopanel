@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import {
 		DialogContent,
@@ -47,7 +48,7 @@
 	<DialogContent class="!max-w-md">
 		<DialogHeader>
 			<DialogTitle>{title}</DialogTitle>
-			<DialogDescription>Select a destination folder</DialogDescription>
+			<DialogDescription>{messages.selectADestinationFolder}</DialogDescription>
 		</DialogHeader>
 		<div class="max-h-60 overflow-auto rounded-md border bg-muted/20 py-1">
 			<!-- Root destination -->
@@ -57,7 +58,7 @@
 				onclick={() => (selectedPath = '')}
 			>
 				<FolderOpen class="size-4 text-status-sleep" />
-				<span class="font-mono">/ (root)</span>
+				<span class="font-mono">{messages.root}</span>
 			</button>
 			{#each flattenTree(files, { expanded, dirsOnly: true }) as dir (dir.path)}
 				<button
@@ -91,7 +92,7 @@
 			{/each}
 		</div>
 		<DialogFooter>
-			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (open = false)}>{messages.cancel}</Button>
 			<Button onclick={() => onConfirm(selectedPath)}>{confirmLabel}</Button>
 		</DialogFooter>
 	</DialogContent>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { ListInput } from '$lib/components/app';
 	import { addressScope, suggestionsFor, validHostname } from '$lib/hostname';
 	import { Globe, Wifi } from '@lucide/svelte';
@@ -49,7 +50,7 @@
 
 	function validate(name: string): string | undefined {
 		if (!validHostname(name)) {
-			return `${name} is not a valid hostname`;
+			return messages.isNotAValidHostname(name);
 		}
 		return undefined;
 	}
@@ -61,8 +62,8 @@
 	{placeholder}
 	{inputId}
 	{error}
-	emptyText="No hostnames yet"
-	removeTitle="Remove hostname"
+	emptyText={messages.noHostnamesYet}
+	removeTitle={messages.removeHostname}
 	{copyable}
 	shown={addressFor}
 	{normalize}

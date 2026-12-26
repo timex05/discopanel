@@ -1,3 +1,4 @@
+import { messages } from '$lib/i18n';
 import type { ModuleConfigField } from '$lib/proto/discopanel/v1/storage_pb';
 import { ModuleConfigFieldType, ModuleConfigSeverity } from '$lib/proto/discopanel/v1/storage_pb';
 
@@ -31,34 +32,34 @@ export function evaluateConfigField(
 		required = false;
 	}
 	if (!val) {
-		return required ? { message: `${field.env} is required`, severity } : null;
+		return required ? { message: messages.isRequired(field.env), severity } : null;
 	}
 	if (val.includes('{{')) return null;
 	if (field.type === ModuleConfigFieldType.INT) {
 		const n = Number(val);
 		if (!Number.isInteger(n)) {
-			return { message: `${field.env} must be a number`, severity };
+			return { message: messages.mustBeANumber(field.env), severity };
 		}
 		if (field.min !== undefined && n < field.min) {
-			return { message: `${field.env} must be at least ${field.min}`, severity };
+			return { message: messages.mustBeAtLeast({ env: field.env, min: field.min }), severity };
 		}
 		if (field.max !== undefined && n > field.max) {
-			return { message: `${field.env} must be at most ${field.max}`, severity };
+			return { message: messages.mustBeAtMost({ env: field.env, max: field.max }), severity };
 		}
 	} else if (field.type === ModuleConfigFieldType.BOOL) {
 		if (val !== 'true' && val !== 'false') {
-			return { message: `${field.env} must be true or false`, severity };
+			return { message: messages.mustBeTrueOrFalse(field.env), severity };
 		}
 	} else if (field.type === ModuleConfigFieldType.SELECT) {
 		if (!field.options.some((o) => o.value === val)) {
-			return { message: `${field.env} must be one of the listed options`, severity };
+			return { message: messages.mustBeOneOfTheListedOptions(field.env), severity };
 		}
 	}
 	if (field.regex) {
 		try {
 			if (!new RegExp(field.regex).test(val)) {
 				return {
-					message: field.regexMessage || `${field.env} does not match the required format`,
+					message: field.regexMessage || messages.doesNotMatchTheRequiredFormat(field.env),
 					severity
 				};
 			}

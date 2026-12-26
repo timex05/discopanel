@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { portal } from '$lib/portal';
 	import { addressScope } from '$lib/hostname';
 	import CopyButton from './copy-button.svelte';
@@ -6,7 +7,7 @@
 
 	let {
 		addresses = [],
-		label = 'address',
+		label = messages.addressLowercase,
 		link = false
 	}: {
 		addresses?: string[];
@@ -58,14 +59,14 @@
 
 {#snippet scopeBadge(address: string)}
 	{#if address.startsWith('https://')}
-		<Lock class="size-3 shrink-0 text-emerald-500" aria-label="Secure" />
+		<Lock class="size-3 shrink-0 text-emerald-500" aria-label={messages.secure} />
 	{/if}
 	{@const scope = addressScope(address)}
 	{#if scope}
 		<span
 			class="shrink-0 rounded border px-1 py-px text-[10px] tracking-wide text-muted-foreground uppercase"
 		>
-			{scope}
+			{scope === 'Public' ? messages.publicScope : scope}
 		</span>
 	{/if}
 {/snippet}
@@ -100,10 +101,11 @@
 			class="shrink-0 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
 			onclick={() => (open = !open)}
 		>
-			+{addresses.length - 1} more
+			+{addresses.length - 1}
+			{messages.moreLowercase}
 		</button>
 	{/if}
-	<CopyButton text={first} label="Copy {label}" />
+	<CopyButton text={first} label={messages.copyWithLabel(label)} />
 </div>
 
 {#if open}
@@ -117,7 +119,7 @@
 			<div class="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-3">
 				{@render addressText(address, 'text-xs')}
 				{@render scopeBadge(address)}
-				<CopyButton text={address} label="Copy {label}" />
+				<CopyButton text={address} label={messages.copyWithLabel(label)} />
 			</div>
 		{/each}
 	</div>

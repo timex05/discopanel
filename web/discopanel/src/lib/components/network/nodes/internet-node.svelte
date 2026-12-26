@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { Globe } from '@lucide/svelte';
 	import type { InternetNodeData } from '../topology-data';
@@ -14,12 +15,12 @@
 >
 	<div class="flex items-center gap-2">
 		<Globe class="size-4 shrink-0 text-primary" />
-		<p class="min-w-0 flex-1 truncate text-xs font-medium">Internet</p>
+		<p class="min-w-0 flex-1 truncate text-xs font-medium">{messages.internet}</p>
 	</div>
 	<div class="mt-1 flex items-center gap-2 pl-6">
-		<span class="text-[11px] text-muted-foreground">public address</span>
+		<span class="text-[11px] text-muted-foreground">{messages.publicAddressLowercase}</span>
 		<span class="truncate font-mono text-[11px] text-muted-foreground">
-			{d.publicIp || 'unknown'}
+			{d.publicIp || messages.unknownLowercase}
 		</span>
 	</div>
 </div>

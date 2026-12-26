@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 	import { ServerStatus } from '$lib/proto/discopanel/v1/storage_pb';
 	import { statusMeta, TONE_TEXT } from '$lib/server-status';
@@ -14,10 +15,10 @@
 
 <div class="flex flex-col overflow-hidden rounded-xl border bg-card">
 	<div class="flex items-center justify-between px-5 pt-4">
-		<span class="stat-label">Status</span>
+		<span class="stat-label">{messages.status}</span>
 		{#if server.status === ServerStatus.RUNNING && server.lastStarted}
 			<span class="tabular text-xs text-muted-foreground">
-				up {formatUptime(server.lastStarted, now)}
+				{messages.uptimeLowercase(formatUptime(server.lastStarted, now))}
 			</span>
 		{/if}
 	</div>

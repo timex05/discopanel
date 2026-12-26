@@ -1,6 +1,7 @@
+import { messages } from '$lib/i18n';
 import { beforeNavigate } from '$app/navigation';
 
-const DEFAULT_MESSAGE = 'You have unsaved changes. Leave without saving them?';
+const DEFAULT_MESSAGE = messages.youHaveUnsavedChangesLeaveWithoutSavingThem;
 
 // Prompts before navigation discards unsaved changes
 export function guardUnsavedChanges(isDirty: () => boolean, message = DEFAULT_MESSAGE): void {

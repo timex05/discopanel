@@ -9,8 +9,7 @@
 		count: number;
 		title?: string;
 		headingIcon?: Component;
-		countLabel?: string;
-		countSuffix?: string;
+		countLabel?: (count: number) => string;
 		description?: string;
 		addLabel: string;
 		onAdd: () => void;
@@ -28,8 +27,7 @@
 		count,
 		title = '',
 		headingIcon,
-		countLabel = '',
-		countSuffix = '',
+		countLabel,
 		description = '',
 		addLabel,
 		onAdd,
@@ -59,9 +57,7 @@
 				</h3>
 			{:else}
 				<p class="text-sm font-medium">
-					{count}
-					{countLabel}{count === 1 ? '' : 's'}
-					{countSuffix}
+					{countLabel?.(count) ?? count}
 				</p>
 			{/if}
 			{#if description}

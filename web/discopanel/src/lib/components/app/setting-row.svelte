@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Label } from '$lib/components/ui/label';
 	import type { Snippet } from 'svelte';
 	import { cn } from '$lib/utils';
@@ -55,16 +56,16 @@
 				{label}
 			</Label>
 			{#if required}
-				<span class="text-[11px] font-medium text-status-danger">required</span>
+				<span class="text-[11px] font-medium text-status-danger">{messages.requiredLowercase}</span>
 			{/if}
 			{#if system}
-				<span class="text-[11px] font-medium text-status-sleep">system</span>
+				<span class="text-[11px] font-medium text-status-sleep">{messages.systemLowercase}</span>
 			{/if}
 			{#if modified}
-				<span class="text-[11px] font-medium text-status-busy">modified</span>
+				<span class="text-[11px] font-medium text-status-busy">{messages.modifiedLowercase}</span>
 			{/if}
 			{#if unset}
-				<span class="text-[11px] text-muted-foreground">using default</span>
+				<span class="text-[11px] text-muted-foreground">{messages.usingDefault}</span>
 			{/if}
 		</div>
 		{#if description}

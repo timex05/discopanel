@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import {
 		DialogContent,
@@ -61,7 +62,7 @@
 			</div>
 		</div>
 		<DialogFooter>
-			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (open = false)}>{messages.cancel}</Button>
 			<Button onclick={onConfirm}>{confirmLabel}</Button>
 		</DialogFooter>
 	</DialogContent>

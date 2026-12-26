@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { messages } from '$lib/i18n';
 	import { onMount } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
@@ -118,7 +119,7 @@
 					class="h-8"
 				>
 					<Plus class="size-3.5" />
-					Add port
+					{messages.addPort}
 				</Button>
 			{/if}
 		</div>
@@ -127,7 +128,7 @@
 	{#if ports.length === 0 && allowAdd}
 		<div class="rounded-lg border border-dashed p-4">
 			<p class="text-center text-sm text-muted-foreground">
-				No additional ports configured. Add one to expose extra services.
+				{messages.noAdditionalPortsConfiguredAddOneToExpose}
 			</p>
 		</div>
 	{/if}
@@ -135,7 +136,7 @@
 	{#each ports as port, i (port)}
 		<div class="space-y-3 rounded-lg border bg-card p-4">
 			<div class="flex items-center justify-between">
-				<span class="stat-label">Port {i + 1}</span>
+				<span class="stat-label">{messages.portLabel} {i + 1}</span>
 				{#if !locked}
 					<Button
 						variant="ghost"
@@ -145,14 +146,14 @@
 						{disabled}
 					>
 						<Trash2 class="size-4" />
-						<span class="sr-only">Remove port</span>
+						<span class="sr-only">{messages.removePort}</span>
 					</Button>
 				{/if}
 			</div>
 
 			<div class="grid gap-3 sm:grid-cols-4">
 				<div class="space-y-1.5">
-					<Label for="{uid}-{i}-name">Name</Label>
+					<Label for="{uid}-{i}-name">{messages.name}</Label>
 					<Input
 						id="{uid}-{i}-name"
 						bind:value={port.name}
@@ -161,20 +162,20 @@
 					/>
 				</div>
 				<div class="space-y-1.5">
-					<Label for="{uid}-{i}-host">Host port</Label>
+					<Label for="{uid}-{i}-host">{messages.hostPort}</Label>
 					<Input
 						id="{uid}-{i}-host"
 						type="number"
 						bind:value={port.hostPort}
 						min={0}
 						max={65535}
-						placeholder="0 = auto"
+						placeholder={messages.text0Auto}
 						{disabled}
 						class={errors[i] ? 'border-destructive' : ''}
 					/>
 				</div>
 				<div class="space-y-1.5">
-					<Label for="{uid}-{i}-container">Container port</Label>
+					<Label for="{uid}-{i}-container">{messages.containerPort}</Label>
 					<Input
 						id="{uid}-{i}-container"
 						type="number"
@@ -186,7 +187,7 @@
 					/>
 				</div>
 				<div class="space-y-1.5">
-					<Label>Protocol</Label>
+					<Label>{messages.protocol}</Label>
 					<Select
 						type="single"
 						value={String(port.protocol)}
@@ -215,24 +216,24 @@
 				<div class="flex flex-wrap items-center gap-3">
 					<label class="flex w-fit cursor-pointer items-center gap-2">
 						<Checkbox bind:checked={port.proxyEnabled} {disabled} />
-						<span class="text-sm">Route through proxy</span>
+						<span class="text-sm">{messages.routeThroughProxy}</span>
 					</label>
 					{#if showRouting && port.proxyEnabled && isRelayProtocol(port.protocol)}
 						<span class="rounded-full border px-1.5 py-px text-[10px] text-muted-foreground">
-							relay
+							{messages.relay}
 						</span>
 					{/if}
 				</div>
 
 				{#if showRouting && port.proxyEnabled && isRelayProtocol(port.protocol)}
 					<p class="text-xs text-muted-foreground">
-						Forwards raw traffic through the listener port
+						{messages.forwardsRawTrafficThroughTheListenerPort}
 					</p>
 				{/if}
 
 				{#if showRouting && port.proxyEnabled && isHostnamed(port.protocol)}
 					<div class="space-y-1.5">
-						<Label>Hostnames</Label>
+						<Label>{messages.hostnames}</Label>
 						<HostnameListInput
 							bind:hostnames={port.hostnames}
 							label={hostnameSlug(port.name)}
@@ -247,7 +248,7 @@
 						/>
 						{#if (port.hostnames ?? []).length === 0 && serverHosts.length > 0}
 							<span class="text-[11px] text-muted-foreground">
-								Empty inherits the server hostnames
+								{messages.emptyInheritsTheServerHostnames}
 							</span>
 						{/if}
 					</div>
@@ -256,8 +257,10 @@
 				{#if port.proxyEnabled && isHostnamed(port.protocol)}
 					<label class="flex w-fit cursor-pointer items-center gap-2">
 						<Checkbox bind:checked={port.catchAll} disabled={disabled || locked} />
-						<span class="text-sm">Catch all</span>
-						<span class="text-xs text-muted-foreground">also answers unlisted addresses</span>
+						<span class="text-sm">{messages.catchAll}</span>
+						<span class="text-xs text-muted-foreground"
+							>{messages.alsoAnswersUnlistedAddresses}</span
+						>
 					</label>
 				{/if}
 
@@ -269,7 +272,7 @@
 						<Info class="mt-0.5 size-4 shrink-0 text-status-warn" />
 						<div class="flex-1 space-y-2 text-xs">
 							<p class="text-status-warn">
-								Minecraft routing matches hostnames. Without one this port cannot receive players.
+								{messages.minecraftRoutingMatchesHostnamesWithoutOneThisPort}
 							</p>
 							<Button
 								variant="outline"
@@ -278,7 +281,7 @@
 								onclick={() => (port.proxyEnabled = false)}
 								{disabled}
 							>
-								Fix: switch to direct binding
+								{messages.fixSwitchToDirectBinding}
 							</Button>
 						</div>
 					</div>
