@@ -39,7 +39,7 @@ ai:
 
 | Option | Default | Environment variable | Effect |
 |---|---|---|---|
-| `ai.enabled` | `false` | `DISCOPANEL_AI_ENABLED` | Turns the DiscoAI sidebar and `/api/v1/ai/chat` endpoint on or off. |
+| `ai.enabled` | `false` | `DISCOPANEL_AI_ENABLED` | Turns the DiscoAI sidebar and `AIService.Chat` stream RPC on or off. |
 | `ai.provider` | `"openai"` | `DISCOPANEL_AI_PROVIDER` | API protocol: `openai` (OpenAI-compatible) or `anthropic`. |
 | `ai.base_url` | `"https://api.openai.com/v1"` | `DISCOPANEL_AI_BASE_URL` | Provider base URL. Localhost and LAN URLs are accepted for self-hosted runtimes. |
 | `ai.api_key` | `""` | `DISCOPANEL_AI_API_KEY` | Provider API key. Optional for unauthenticated local endpoints such as Ollama. |
@@ -87,7 +87,7 @@ Google AI Studio exposes an OpenAI-compatible endpoint. DiscoAI preserves Gemini
 
 DiscoAI enforces two layers of protection on every request:
 
-1. **Role access to DiscoAI:** In **Settings > Roles**, each role has a **DiscoAI** permission (`ai:read`). Users without this permission do not see the sidebar button and receive HTTP `403 Forbidden` from `/api/v1/ai/chat`. By default, `admin` has wildcard access, `user` receives `DiscoAI: Read`, and `anonymous` has no DiscoAI access.
+1. **Role access to DiscoAI:** In **Settings > Roles**, each role has a **DiscoAI** permission (`ai:read`). Users without this permission do not see the sidebar button and receive `permission_denied` from `AIService.Chat` (`/discopanel.v1.AIService/Chat`). By default, `admin` has wildcard access, `user` receives `DiscoAI: Read`, and `anonymous` has no DiscoAI access.
 2. **Per-user tool permissions:** DiscoAI connects to DiscoPanel's in-process MCP bridge using the signed-in user's session token. Every tool call passes through the same Casbin RBAC, server scoping, audit logging, and `protogorm.Scrub` secret redaction as the WebUI. A user who can only view one server cannot inspect or modify any other server through DiscoAI.
 
 Additional safeguards:

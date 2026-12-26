@@ -21,6 +21,7 @@ type AIManager interface {
 	TestConnectionProto(ctx context.Context, req *v1.TestAIConnectionRequest) *v1.TestAIConnectionResponse
 	ListModelsProto(ctx context.Context, req *v1.ListAIModelsRequest) ([]*v1.AIModelInfo, error)
 	ListToolsProto(ctx context.Context, user *v1.User, authHeader, remoteAddr string) ([]*v1.AIToolInfo, error)
+	StreamChatProto(ctx context.Context, authHeader, remoteAddr string, req *v1.AIChatRequest, send func(*v1.AIChatEvent) error) error
 }
 
 // AIService exposes DiscoAI status, global admin settings, model discovery, and tool inspection over ConnectRPC.
@@ -79,4 +80,11 @@ func (s *AIService) ListAITools(ctx context.Context, req *connect.Request[v1.Lis
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list AI tools"))
 	}
 	return connect.NewResponse(&v1.ListAIToolsResponse{Tools: tools}), nil
+}
+
+// Chat streams a DiscoAI turn over ConnectRPC server streaming.
+// Unary interceptors skip streams, so StreamChatProto enforces authentication and ai:read RBAC directly.
+func (s *AIService) Chat(ctx context.Context, req *connect.Request[v1.AIChatRequest], stream *connect.ServerStream[v1.AIChatEvent]) error {
+	stream.ResponseHeader().Set("X-Accel-Buffering", "no")
+	return s.manager.StreamChatProto(ctx, req.Header().Get("Authorization"), req.Peer().Addr, req.Msg, stream.Send)
 }

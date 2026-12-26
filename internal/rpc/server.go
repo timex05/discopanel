@@ -203,8 +203,6 @@ func (s *Server) setupHandler() error {
 
 	mux.HandleFunc("/api/v1/openapi.yaml", handlers.NewOpenAPIHandler(s.log, s.authManager.IsAnyAuthEnabled))
 
-	mux.Handle("/api/v1/ai/chat", s.aiManager.ChatHandler())
-
 	if s.config.MCP.Enabled {
 		mcpHandler, err := mcp.NewHandler(rpcMux, s.authManager, s.enforcer, &s.config.MCP, s.config.Proxy.TrustedEdge, s.log)
 		if err != nil {

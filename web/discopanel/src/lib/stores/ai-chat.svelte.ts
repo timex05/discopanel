@@ -1,10 +1,19 @@
 import { browser } from '$app/environment';
-import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
-import { authStore } from '$lib/stores/auth';
+import { create } from '@bufbuild/protobuf';
+import { rpcClient, rpcErrorMessage, silentCallOptions } from '$lib/api/rpc-client';
 import { serversStore } from '$lib/stores/servers';
 import { runPageRefreshers } from '$lib/stores/refresh';
 import { aiContext } from '$lib/stores/ai-context.svelte';
-import type { GetAIStatusResponse } from '$lib/proto/discopanel/v1/ai_pb';
+import {
+	AIChatEventType,
+	AIChatMessageSchema,
+	AIChatRequestSchema,
+	AIPageContextSchema,
+	AIResumeDecisionSchema,
+	AIServerContextSchema,
+	AIToolCallSchema,
+	type GetAIStatusResponse
+} from '$lib/proto/discopanel/v1/ai_pb';
 
 export interface AIToolCallWire {
 	id: string;
@@ -61,24 +70,6 @@ interface PersistedUserState {
 	conversations: AIConversation[];
 }
 
-interface StreamEvent {
-	type: string;
-	text?: string;
-	call_id?: string;
-	name?: string;
-	title?: string;
-	arguments?: unknown;
-	result?: string;
-	is_error?: boolean;
-	mutated?: boolean;
-	destructive?: boolean;
-	duration_ms?: number;
-	tool_calls?: AIToolCallWire[];
-	step?: number;
-	status?: string;
-	message?: string;
-}
-
 const MAX_CONVERSATIONS = 25;
 const STORAGE_PREFIX = 'discopanel_ai_v1_';
 const UI_PREFS_KEY = 'discopanel_ai_ui_v1';
@@ -90,31 +81,93 @@ function uid(): string {
 	return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function formatArgs(args: unknown): string {
-	if (args == null) return '{}';
-	if (typeof args === 'string') return args;
+function formatArgs(rawJson: string | undefined): string {
+	if (!rawJson) return '{}';
 	try {
-		return JSON.stringify(args, null, 2);
+		return JSON.stringify(JSON.parse(rawJson), null, 2);
 	} catch {
-		return String(args);
+		return rawJson;
 	}
 }
 
-function normalizeArgsObject(args: unknown): unknown {
-	if (typeof args === 'string') {
-		try {
-			return JSON.parse(args);
-		} catch {
-			return {};
-		}
+function toJsonString(value: unknown, fallback = ''): string {
+	if (value == null) return fallback;
+	if (typeof value === 'string') return value || fallback;
+	try {
+		return JSON.stringify(value);
+	} catch {
+		return fallback;
 	}
-	return args ?? {};
+}
+
+function parseJsonOrRaw(raw: string): unknown {
+	if (!raw) return undefined;
+	try {
+		return JSON.parse(raw);
+	} catch {
+		return raw;
+	}
 }
 
 function makeTitle(text: string): string {
 	const cleaned = text.replace(/\s+/g, ' ').trim();
 	if (!cleaned) return 'New chat';
 	return cleaned.length > 48 ? `${cleaned.slice(0, 48)}…` : cleaned;
+}
+
+function buildProtoChatRequest(
+	wireMessages: AIMessagePart[],
+	resumeDecision?: { call_id: string; approved: boolean }
+) {
+	const ctx = aiContext.payload;
+	const protoCtx = create(AIPageContextSchema, {
+		pathname: ctx.pathname,
+		section: ctx.section,
+		activeTab: ctx.active_tab ?? '',
+		server: ctx.server
+			? create(AIServerContextSchema, {
+					id: ctx.server.id,
+					name: ctx.server.name,
+					status: ctx.server.status,
+					mcVersion: ctx.server.mc_version,
+					modLoader: ctx.server.mod_loader,
+					players: ctx.server.players ?? '',
+					memoryMb: ctx.server.memory_mb ?? 0,
+					port: ctx.server.port ?? 0,
+					activePath: ctx.server.active_path ?? ''
+				})
+			: undefined
+	});
+
+	const protoMsgs = wireMessages.map((m) =>
+		create(AIChatMessageSchema, {
+			role: m.role,
+			content: m.content,
+			thinking: m.thinking ?? '',
+			toolCallId: m.tool_call_id ?? '',
+			toolName: m.tool_name ?? '',
+			isError: m.is_error ?? false,
+			toolCalls: (m.tool_calls ?? []).map((tc) =>
+				create(AIToolCallSchema, {
+					id: tc.id,
+					name: tc.name,
+					argumentsJson: toJsonString(tc.arguments, '{}'),
+					extraContentJson: toJsonString(tc.extra_content, '')
+				})
+			)
+		})
+	);
+
+	return create(AIChatRequestSchema, {
+		messages: protoMsgs,
+		context: protoCtx,
+		resumeDecision: resumeDecision
+			? create(AIResumeDecisionSchema, {
+					callId: resumeDecision.call_id,
+					approved: resumeDecision.approved
+				})
+			: undefined
+	});
 }
 
 function createAIChatStore() {
@@ -182,7 +235,7 @@ function createAIChatStore() {
 			}
 			const parsed = JSON.parse(raw) as PersistedUserState;
 			const loaded = Array.isArray(parsed.conversations) ? parsed.conversations : [];
-			// Reset any in-flight tool states left behind by a hard page refresh
+			// Reset any in-flight states left behind by a hard page refresh
 			for (const conv of loaded) {
 				for (const entry of conv.entries) {
 					entry.activity = undefined;
@@ -273,197 +326,144 @@ function createAIChatStore() {
 		};
 
 		try {
-			const headers: Record<string, string> = {
-				'Content-Type': 'application/json',
-				Accept: 'text/event-stream'
-			};
-			const token = authStore.getToken();
-			if (token) {
-				headers['Authorization'] = `Bearer ${token}`;
-			}
-
-			const response = await fetch('/api/v1/ai/chat', {
-				method: 'POST',
-				headers,
+			const req = buildProtoChatRequest(conv.wireMessages, resumeDecision);
+			const stream = rpcClient.ai.chat(req, {
 				signal: abortController.signal,
-				body: JSON.stringify({
-					messages: conv.wireMessages,
-					context: aiContext.payload,
-					resume_decision: resumeDecision
-				})
+				headers: silentCallOptions.headers
 			});
 
-			if (!response.ok) {
-				let errMsg = `Request failed (${response.status})`;
-				try {
-					const body = (await response.json()) as { error?: string };
-					if (body?.error) errMsg = body.error;
-				} catch {
-					// Keep default error message
-				}
-				assistantEntry.error = errMsg;
-				touchConversation(conv);
-				return;
-			}
-
-			if (!response.body) {
-				assistantEntry.error = 'Streaming response body unavailable.';
-				touchConversation(conv);
-				return;
-			}
-
-			const reader = response.body.getReader();
-			const decoder = new TextDecoder();
-			let buffer = '';
-
-			while (true) {
-				const { done, value } = await reader.read();
-				if (done) break;
-
-				buffer += decoder.decode(value, { stream: true });
-				const chunks = buffer.split('\n\n');
-				buffer = chunks.pop() ?? '';
-
-				for (const chunk of chunks) {
-					const lines = chunk.split('\n');
-					for (const rawLine of lines) {
-						const line = rawLine.trim();
-						if (!line.startsWith('data:')) continue;
-						const data = line.slice(5).trim();
-						if (!data) continue;
-
-						let ev: StreamEvent;
-						try {
-							ev = JSON.parse(data) as StreamEvent;
-						} catch {
-							continue;
+			for await (const ev of stream) {
+				switch (ev.type) {
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_KEEPALIVE:
+						break;
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_STATUS: {
+						assistantEntry.activity = ev.message || 'Thinking…';
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_THINKING_DELTA: {
+						const t = ev.text;
+						if (thinkingSegmentStart === null) {
+							thinkingSegmentStart = Date.now();
+						}
+						assistantEntry.thinkingActive = true;
+						assistantEntry.activity = 'Thinking…';
+						segThinking += t;
+						assistantEntry.thinking = (assistantEntry.thinking ?? '') + t;
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_TEXT_DELTA: {
+						finishThinking();
+						assistantEntry.activity = 'Writing response…';
+						const t = ev.text;
+						segText += t;
+						assistantEntry.content += t;
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_ASSISTANT_TURN: {
+						finishThinking();
+						const wireCalls: AIToolCallWire[] = ev.toolCalls.map((tc) => ({
+							id: tc.id,
+							name: tc.name,
+							arguments: parseJsonOrRaw(tc.argumentsJson) ?? {},
+							extra_content: parseJsonOrRaw(tc.extraContentJson)
+						}));
+						flushSegmentToWire(wireCalls);
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_APPROVAL_REQUIRED: {
+						finishThinking();
+						assistantEntry.activity = undefined;
+						const callId = ev.callId || uid();
+						const existing = assistantEntry.tools.find((t) => t.callId === callId);
+						if (existing) {
+							existing.status = 'awaiting_approval';
+							existing.destructive = true;
+						} else {
+							assistantEntry.tools.push({
+								callId,
+								name: ev.name || 'tool',
+								title: ev.title || ev.name || 'Destructive action',
+								arguments: formatArgs(ev.argumentsJson),
+								status: 'awaiting_approval',
+								destructive: true
+							});
+						}
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_TOOL_START: {
+						finishThinking();
+						const title = ev.title || ev.name || 'Tool';
+						assistantEntry.activity = `Running ${title}…`;
+						const callId = ev.callId || uid();
+						const existing = assistantEntry.tools.find((t) => t.callId === callId);
+						if (existing) {
+							existing.status = 'running';
+						} else {
+							assistantEntry.tools.push({
+								callId,
+								name: ev.name || 'tool',
+								title,
+								arguments: formatArgs(ev.argumentsJson),
+								status: 'running',
+								destructive: ev.destructive
+							});
+						}
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_TOOL_RESULT: {
+						const callId = ev.callId;
+						const existing = assistantEntry.tools.find((t) => t.callId === callId);
+						const cancelled =
+							ev.isError && ev.result === 'Tool execution was cancelled by the user.';
+						const durationMs = Number(ev.durationMs);
+						if (existing) {
+							existing.status = cancelled ? 'cancelled' : ev.isError ? 'error' : 'completed';
+							existing.result = ev.result;
+							existing.isError = ev.isError;
+							existing.durationMs = durationMs;
+						} else {
+							assistantEntry.tools.push({
+								callId,
+								name: ev.name || 'tool',
+								title: ev.title || ev.name || 'Tool',
+								arguments: '{}',
+								status: cancelled ? 'cancelled' : ev.isError ? 'error' : 'completed',
+								result: ev.result,
+								isError: ev.isError,
+								destructive: ev.destructive,
+								durationMs
+							});
 						}
 
-						switch (ev.type) {
-							case 'status': {
-								assistantEntry.activity = ev.message || 'Thinking…';
-								break;
-							}
-							case 'thinking_delta': {
-								const t = ev.text ?? '';
-								if (thinkingSegmentStart === null) {
-									thinkingSegmentStart = Date.now();
-								}
-								assistantEntry.thinkingActive = true;
-								assistantEntry.activity = 'Thinking…';
-								segThinking += t;
-								assistantEntry.thinking = (assistantEntry.thinking ?? '') + t;
-								break;
-							}
-							case 'text_delta': {
-								finishThinking();
-								assistantEntry.activity = 'Writing response…';
-								const t = ev.text ?? '';
-								segText += t;
-								assistantEntry.content += t;
-								break;
-							}
-							case 'assistant_turn': {
-								finishThinking();
-								flushSegmentToWire(ev.tool_calls);
-								break;
-							}
-							case 'approval_required': {
-								finishThinking();
-								assistantEntry.activity = undefined;
-								const callId = ev.call_id ?? uid();
-								const existing = assistantEntry.tools.find((t) => t.callId === callId);
-								if (existing) {
-									existing.status = 'awaiting_approval';
-									existing.destructive = true;
-								} else {
-									assistantEntry.tools.push({
-										callId,
-										name: ev.name ?? 'tool',
-										title: ev.title || ev.name || 'Destructive action',
-										arguments: formatArgs(ev.arguments),
-										status: 'awaiting_approval',
-										destructive: true
-									});
-								}
-								break;
-							}
-							case 'tool_start': {
-								finishThinking();
-								const title = ev.title || ev.name || 'Tool';
-								assistantEntry.activity = `Running ${title}…`;
-								const callId = ev.call_id ?? uid();
-								const existing = assistantEntry.tools.find((t) => t.callId === callId);
-								if (existing) {
-									existing.status = 'running';
-								} else {
-									assistantEntry.tools.push({
-										callId,
-										name: ev.name ?? 'tool',
-										title,
-										arguments: formatArgs(ev.arguments),
-										status: 'running',
-										destructive: ev.destructive
-									});
-								}
-								break;
-							}
-							case 'tool_result': {
-								const callId = ev.call_id ?? '';
-								const existing = assistantEntry.tools.find((t) => t.callId === callId);
-								const cancelled =
-									ev.is_error && ev.result === 'Tool execution was cancelled by the user.';
-								if (existing) {
-									existing.status = cancelled ? 'cancelled' : ev.is_error ? 'error' : 'completed';
-									existing.result = ev.result ?? '';
-									existing.isError = ev.is_error;
-									existing.durationMs = ev.duration_ms;
-								} else {
-									assistantEntry.tools.push({
-										callId,
-										name: ev.name ?? 'tool',
-										title: ev.title || ev.name || 'Tool',
-										arguments: '{}',
-										status: cancelled ? 'cancelled' : ev.is_error ? 'error' : 'completed',
-										result: ev.result ?? '',
-										isError: ev.is_error,
-										destructive: ev.destructive,
-										durationMs: ev.duration_ms
-									});
-								}
+						conv.wireMessages.push({
+							role: 'tool',
+							tool_call_id: callId,
+							tool_name: ev.name,
+							content: ev.result,
+							is_error: ev.isError
+						});
 
-								conv.wireMessages.push({
-									role: 'tool',
-									tool_call_id: callId,
-									tool_name: ev.name,
-									content: ev.result ?? '',
-									is_error: ev.is_error
-								});
-
-								if (ev.mutated) {
-									anyMutated = true;
-								}
-								break;
-							}
-							case 'error': {
-								assistantEntry.error = ev.message || 'An unexpected AI error occurred.';
-								break;
-							}
-							case 'done': {
-								if (ev.status !== 'awaiting_approval') {
-									flushSegmentToWire();
-								}
-								if (ev.status === 'max_steps' && ev.message) {
-									assistantEntry.error = ev.message;
-								}
-								break;
-							}
+						if (ev.mutated) {
+							anyMutated = true;
 						}
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_ERROR: {
+						assistantEntry.error = ev.message || 'An unexpected AI error occurred.';
+						break;
+					}
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_DONE: {
+						if (ev.status !== 'awaiting_approval') {
+							flushSegmentToWire();
+						}
+						if (ev.status === 'max_steps' && ev.message) {
+							assistantEntry.error = ev.message;
+						}
+						break;
 					}
 				}
 			}
 
-			// Flush any trailing assistant text if the stream closed cleanly without a final done event
 			finishThinking();
 			assistantEntry.activity = undefined;
 			flushSegmentToWire();
@@ -475,7 +475,10 @@ function createAIChatStore() {
 		} catch (err) {
 			finishThinking();
 			assistantEntry.activity = undefined;
-			if (err instanceof DOMException && err.name === 'AbortError') {
+			const isAbort =
+				(err instanceof DOMException && err.name === 'AbortError') ||
+				abortController?.signal.aborted === true;
+			if (isAbort) {
 				flushSegmentToWire();
 				for (const t of assistantEntry.tools) {
 					if (t.status === 'running') {
@@ -485,7 +488,7 @@ function createAIChatStore() {
 				}
 				touchConversation(conv);
 			} else {
-				assistantEntry.error = err instanceof Error ? err.message : 'Stream connection failed.';
+				assistantEntry.error = rpcErrorMessage(err, 'Stream connection failed.');
 				touchConversation(conv);
 			}
 		} finally {
@@ -635,7 +638,6 @@ function createAIChatStore() {
 			conv.entries.push(assistantEntry);
 			touchConversation(conv);
 
-			// Re-fetch reactive proxy reference inside Svelte 5 state
 			const reactiveConv = conversations.find((c) => c.id === conv.id)!;
 			const reactiveAssistant = reactiveConv.entries[reactiveConv.entries.length - 1];
 			await runStream(reactiveConv, reactiveAssistant);
@@ -656,16 +658,6 @@ function createAIChatStore() {
 				}
 			}
 			if (!targetEntry) return;
-
-			// Ensure wireMessages contains valid normalized tool_calls before resuming
-			for (const wm of conv.wireMessages) {
-				if (wm.tool_calls) {
-					wm.tool_calls = wm.tool_calls.map((tc) => ({
-						...tc,
-						arguments: normalizeArgsObject(tc.arguments)
-					}));
-				}
-			}
 
 			await runStream(conv, targetEntry, { call_id: callId, approved });
 		}
