@@ -214,6 +214,7 @@
 			if (parsed && typeof parsed === 'object') {
 				const interesting =
 					parsed.operation ||
+					parsed.slug ||
 					parsed.command ||
 					parsed.path ||
 					parsed.query ||

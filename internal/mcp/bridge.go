@@ -82,6 +82,7 @@ func (b *Bridge) Connect(ctx context.Context, caller Caller, readOnly bool) (*Se
 	})
 
 	registerCuratedTools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, readOnly)
+	registerDocTools(mcpServer)
 	registerAPITools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, readOnly)
 	registerResources(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User)
 

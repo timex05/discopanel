@@ -135,6 +135,56 @@ func registerResources(server *sdkmcp.Server, catalog *Catalog, invoker Invoker,
 			return jsonResourceResult(req.Params.URI, raw), nil
 		})
 	}
+
+	if docsIdx := getDocsIndex(); len(docsIdx.pages) > 0 {
+		server.AddResource(&sdkmcp.Resource{
+			URI:         "discopanel://docs",
+			Name:        "docs",
+			Description: "Index of all built-in DiscoPanel documentation pages.",
+			MIMEType:    "application/json",
+		}, func(_ context.Context, req *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			pages := make([]map[string]any, 0, len(docsIdx.pages))
+			for _, p := range docsIdx.pages {
+				pages = append(pages, map[string]any{
+					"slug":        p.Slug,
+					"title":       p.Title,
+					"description": p.Description,
+				})
+			}
+			raw, err := json.Marshal(map[string]any{"docs": pages})
+			if err != nil {
+				return nil, err
+			}
+			return jsonResourceResult(req.Params.URI, raw), nil
+		})
+
+		server.AddResourceTemplate(&sdkmcp.ResourceTemplate{
+			URITemplate: "discopanel://docs/{+slug}",
+			Name:        "doc",
+			Description: "Markdown content of a built-in DiscoPanel documentation page.",
+			MIMEType:    "text/markdown",
+		}, func(_ context.Context, req *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
+			rawSlug, ok := strings.CutPrefix(req.Params.URI, "discopanel://docs/")
+			if !ok || rawSlug == "" {
+				return nil, sdkmcp.ResourceNotFoundError(req.Params.URI)
+			}
+			unescaped, err := url.PathUnescape(rawSlug)
+			if err != nil {
+				return nil, sdkmcp.ResourceNotFoundError(req.Params.URI)
+			}
+			page, found := docsIdx.lookup(unescaped)
+			if !found {
+				return nil, sdkmcp.ResourceNotFoundError(req.Params.URI)
+			}
+			return &sdkmcp.ReadResourceResult{
+				Contents: []*sdkmcp.ResourceContents{{
+					URI:      req.Params.URI,
+					MIMEType: "text/markdown",
+					Text:     page.Content,
+				}},
+			}, nil
+		})
+	}
 }
 
 func parseServerResourceURI(uri string) (id, sub string, ok bool) {
