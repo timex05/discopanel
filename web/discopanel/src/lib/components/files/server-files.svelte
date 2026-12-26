@@ -7,6 +7,7 @@
 	import { Loader2, Folder, Upload, X } from '@lucide/svelte';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 	import { registerRefresh } from '$lib/stores/refresh';
+	import { aiContext } from '$lib/stores/ai-context.svelte';
 	import { notify } from '$lib/stores/activity.svelte';
 	import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 	import type { FileInfo } from '$lib/proto/discopanel/v1/file_pb';
@@ -77,6 +78,12 @@
 	let deleteTarget = $state<FileInfo | null>(null);
 	let confirmBulkDeleteOpen = $state(false);
 	let bulkDeletePaths = $state<string[]>([]);
+
+	$effect(() => {
+		if (!active) return;
+		const currentPath = showEditor && editingFile ? editingFile.path : focusedPath;
+		aiContext.setActivePath(currentPath || undefined);
+	});
 
 	let hasLoaded = false;
 	let previousServerId: string;

@@ -14,6 +14,7 @@ import { isStandalonePwa } from '$lib/pwa';
 
 let loggingOut = false;
 
+import { AIService } from '$lib/proto/discopanel/v1/ai_pb';
 import { AuthService } from '$lib/proto/discopanel/v1/auth_pb';
 import { PropertiesService } from '$lib/proto/discopanel/v1/properties_pb';
 import { FileService } from '$lib/proto/discopanel/v1/file_pb';
@@ -110,6 +111,7 @@ const transport = createConnectTransport({
 });
 
 export class RpcClient {
+	public readonly ai: Client<typeof AIService>;
 	public readonly auth: Client<typeof AuthService>;
 	public readonly properties: Client<typeof PropertiesService>;
 	public readonly file: Client<typeof FileService>;
@@ -126,6 +128,7 @@ export class RpcClient {
 	public readonly module: Client<typeof ModuleService>;
 
 	constructor() {
+		this.ai = createClient(AIService, transport);
 		this.auth = createClient(AuthService, transport);
 		this.properties = createClient(PropertiesService, transport);
 		this.file = createClient(FileService, transport);

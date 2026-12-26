@@ -103,3 +103,50 @@ func TestMCPConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestAIConfig(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.AI.Enabled || cfg.AI.Provider != "openai" || cfg.AI.BaseURL != "https://api.openai.com/v1" || cfg.AI.Model != "gpt-4o-mini" || cfg.AI.MaxSteps != 12 || cfg.AI.ReadOnly {
+			t.Fatalf("unexpected AI defaults: %+v", cfg.AI)
+		}
+	})
+
+	t.Run("env overrides", func(t *testing.T) {
+		t.Setenv("DISCOPANEL_AI_ENABLED", "true")
+		t.Setenv("DISCOPANEL_AI_PROVIDER", "anthropic")
+		t.Setenv("DISCOPANEL_AI_BASE_URL", "https://api.anthropic.com/")
+		t.Setenv("DISCOPANEL_AI_API_KEY", "sk-ant-test")
+		t.Setenv("DISCOPANEL_AI_MODEL", "claude-sonnet-4-20250514")
+		t.Setenv("DISCOPANEL_AI_MAX_STEPS", "8")
+		t.Setenv("DISCOPANEL_AI_READ_ONLY", "true")
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.AI.Enabled || cfg.AI.Provider != "anthropic" || cfg.AI.BaseURL != "https://api.anthropic.com" || cfg.AI.APIKey != "sk-ant-test" || cfg.AI.Model != "claude-sonnet-4-20250514" || cfg.AI.MaxSteps != 8 || !cfg.AI.ReadOnly {
+			t.Fatalf("unexpected AI env config: %+v", cfg.AI)
+		}
+	})
+
+	t.Run("invalid provider rejected", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("ai:\n  provider: unsupported\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatal("expected error for invalid ai.provider")
+		}
+	})
+}

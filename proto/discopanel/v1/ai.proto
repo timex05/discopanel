@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package discopanel.v1;
+
+import "discopanel/options/v1/options.proto";
+
+option go_package = "github.com/discohaus/discopanel/pkg/proto/discopanel/v1;discopanelv1";
+
+// Built-in DiscoAI assistant configuration and discovery
+service AIService {
+  // Get DiscoAI availability and access flags for the current session
+  rpc GetAIStatus(GetAIStatusRequest) returns (GetAIStatusResponse) {
+    option (discopanel.options.v1.perm) = {session: true};
+  }
+  // Get global DiscoAI configuration with masked API key metadata
+  rpc GetAIConfig(GetAIConfigRequest) returns (GetAIConfigResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Update global DiscoAI configuration persisted in system settings
+  rpc UpdateAIConfig(UpdateAIConfigRequest) returns (UpdateAIConfigResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_UPDATE
+    };
+  }
+  // Test connectivity against a saved or draft LLM provider configuration
+  rpc TestAIConnection(TestAIConnectionRequest) returns (TestAIConnectionResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_UPDATE
+    };
+  }
+  // List available models from the configured or draft LLM provider
+  rpc ListAIModels(ListAIModelsRequest) returns (ListAIModelsResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_UPDATE
+    };
+  }
+  // List MCP tools accessible to the current user inside DiscoAI
+  rpc ListAITools(ListAIToolsRequest) returns (ListAIToolsResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+}
+
+message GetAIStatusRequest {}
+
+message GetAIStatusResponse {
+  bool enabled = 1;
+  bool configured = 2;
+  bool can_use = 3;
+  bool read_only = 4;
+  string provider = 5;
+  string model = 6;
+}
+
+message GetAIConfigRequest {}
+
+message GetAIConfigResponse {
+  bool enabled = 1;
+  string provider = 2;
+  string base_url = 3;
+  bool has_api_key = 4;
+  string api_key_hint = 5;
+  string model = 6;
+  string system_prompt = 7;
+  int32 max_steps = 8;
+  bool read_only = 9;
+}
+
+message UpdateAIConfigRequest {
+  optional bool enabled = 1;
+  optional string provider = 2;
+  optional string base_url = 3;
+  optional string api_key = 4;
+  optional bool clear_api_key = 5;
+  optional string model = 6;
+  optional string system_prompt = 7;
+  optional int32 max_steps = 8;
+  optional bool read_only = 9;
+}
+
+message UpdateAIConfigResponse {
+  GetAIConfigResponse config = 1;
+}
+
+message TestAIConnectionRequest {
+  optional string provider = 1;
+  optional string base_url = 2;
+  optional string api_key = 3;
+  optional bool clear_api_key = 4;
+  optional string model = 5;
+}
+
+message TestAIConnectionResponse {
+  bool ok = 1;
+  string message = 2;
+  int64 latency_ms = 3;
+  int32 model_count = 4;
+}
+
+message ListAIModelsRequest {
+  optional string provider = 1;
+  optional string base_url = 2;
+  optional string api_key = 3;
+  optional bool clear_api_key = 4;
+}
+
+message AIModelInfo {
+  string id = 1;
+  string display_name = 2;
+}
+
+message ListAIModelsResponse {
+  repeated AIModelInfo models = 1;
+}
+
+message ListAIToolsRequest {}
+
+message AIToolInfo {
+  string name = 1;
+  string title = 2;
+  string description = 3;
+  bool read_only = 4;
+  bool destructive = 5;
+}
+
+message ListAIToolsResponse {
+  repeated AIToolInfo tools = 1;
+}

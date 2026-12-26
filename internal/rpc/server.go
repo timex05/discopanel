@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
+	"github.com/discohaus/discopanel/internal/ai"
 	"github.com/discohaus/discopanel/internal/auth"
 	"github.com/discohaus/discopanel/internal/command"
 	storage "github.com/discohaus/discopanel/internal/db"
@@ -69,6 +70,8 @@ type Server struct {
 	wsHub            *ws.Hub
 	diagnostics      *diagnostics.Runner
 	telemetry        *telemetry.Sender
+	mcpBridge        *mcp.Bridge
+	aiManager        *ai.Manager
 }
 
 // Initializes the Connect RPC server and its subsystems
@@ -151,10 +154,18 @@ func (s *Server) setupHandler() error {
 	mux := http.NewServeMux()
 	rpcMux := http.NewServeMux()
 
+	mcpBridge, err := mcp.NewBridge(rpcMux, s.enforcer)
+	if err != nil {
+		return fmt.Errorf("failed to initialize in-process MCP bridge: %w", err)
+	}
+	s.mcpBridge = mcpBridge
+	s.aiManager = ai.NewManager(s.store, &s.config.AI, mcpBridge, s.authManager, s.enforcer, s.log)
+
 	s.registerServices(mux, rpcMux, s.handlerOptions())
 
 	// Add reflection for gRPC clients
 	reflector := grpcreflect.NewStaticReflector(
+		discopanelv1connect.AIServiceName,
 		discopanelv1connect.AuthServiceName,
 		discopanelv1connect.PropertiesServiceName,
 		discopanelv1connect.FileServiceName,
@@ -191,6 +202,8 @@ func (s *Server) setupHandler() error {
 	mux.HandleFunc("/api/health", handlers.Health)
 
 	mux.HandleFunc("/api/v1/openapi.yaml", handlers.NewOpenAPIHandler(s.log, s.authManager.IsAnyAuthEnabled))
+
+	mux.Handle("/api/v1/ai/chat", s.aiManager.ChatHandler())
 
 	if s.config.MCP.Enabled {
 		mcpHandler, err := mcp.NewHandler(rpcMux, s.authManager, s.enforcer, &s.config.MCP, s.config.Proxy.TrustedEdge, s.log)
@@ -242,6 +255,7 @@ func (s *Server) registerServices(mux, rpcMux *http.ServeMux, opts []connect.Han
 		rpcMux.Handle(path, handler)
 	}
 
+	aiService := services.NewAIService(s.aiManager, s.log)
 	authService := services.NewAuthService(s.store, s.authManager, s.enforcer, s.oidcHandler, s.moduleManager, s.log)
 	propertiesService := services.NewPropertiesService(s.store, s.config, s.docker, s.lifecycle, s.rec, s.log)
 	fileService := services.NewFileService(s.store, s.docker, s.uploadManager, s.downloadManager, s.rec, s.log)
@@ -257,6 +271,7 @@ func (s *Server) registerServices(mux, rpcMux *http.ServeMux, opts []connect.Han
 	moduleService := services.NewModuleService(s.store, s.docker, s.moduleManager, s.proxyManager, s.authManager, s.config, s.logStreamer, s.metricsCollector, s.rec, s.log)
 	uploadService := services.NewUploadService(s.uploadManager, s.config, s.log)
 
+	register(discopanelv1connect.NewAIServiceHandler(aiService, opts...))
 	register(discopanelv1connect.NewAuthServiceHandler(authService, opts...))
 	register(discopanelv1connect.NewPropertiesServiceHandler(propertiesService, opts...))
 	register(discopanelv1connect.NewFileServiceHandler(fileService, opts...))
@@ -363,6 +378,7 @@ func (s *Server) authInterceptor() connect.UnaryInterceptorFunc {
 
 // High-frequency RPC endpoints excluded from access logs
 var pollingProcedures = []string{
+	discopanelv1connect.AIServiceGetAIStatusProcedure,
 	discopanelv1connect.AuthServiceGetAuthStatusProcedure,
 	discopanelv1connect.ServerServiceListServersProcedure,
 	discopanelv1connect.ServerServiceGetServerProcedure,

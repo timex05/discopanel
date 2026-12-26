@@ -42,6 +42,7 @@ type Config struct {
 	Support     SupportConfig     `mapstructure:"support" json:"support"`
 	Index       IndexConfig       `mapstructure:"index" json:"index"`
 	MCP         MCPConfig         `mapstructure:"mcp" json:"mcp"`
+	AI          AIConfig          `mapstructure:"ai" json:"ai"`
 }
 
 // Built-in Model Context Protocol server settings
@@ -49,6 +50,18 @@ type MCPConfig struct {
 	Enabled        bool     `mapstructure:"enabled" json:"enabled"`
 	ReadOnly       bool     `mapstructure:"read_only" json:"read_only"`
 	AllowedOrigins []string `mapstructure:"allowed_origins" json:"allowed_origins"`
+}
+
+// Built-in DiscoAI WebUI assistant settings
+type AIConfig struct {
+	Enabled      bool   `mapstructure:"enabled" json:"enabled"`
+	Provider     string `mapstructure:"provider" json:"provider"`
+	BaseURL      string `mapstructure:"base_url" json:"base_url"`
+	APIKey       string `mapstructure:"api_key" json:"api_key" alias:"secret"`
+	Model        string `mapstructure:"model" json:"model"`
+	SystemPrompt string `mapstructure:"system_prompt" json:"system_prompt"`
+	MaxSteps     int    `mapstructure:"max_steps" json:"max_steps"`
+	ReadOnly     bool   `mapstructure:"read_only" json:"read_only"`
 }
 
 // Hourly heartbeat settings for discohaus hub
@@ -361,6 +374,15 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("mcp.enabled", false)
 	v.SetDefault("mcp.read_only", false)
 	v.SetDefault("mcp.allowed_origins", []string{})
+
+	v.SetDefault("ai.enabled", false)
+	v.SetDefault("ai.provider", "openai")
+	v.SetDefault("ai.base_url", "https://api.openai.com/v1")
+	v.SetDefault("ai.api_key", "")
+	v.SetDefault("ai.model", "gpt-4o-mini")
+	v.SetDefault("ai.system_prompt", "")
+	v.SetDefault("ai.max_steps", 12)
+	v.SetDefault("ai.read_only", false)
 }
 
 func validateConfig(cfg *Config) error {
@@ -446,6 +468,27 @@ func validateConfig(cfg *Config) error {
 			normalized = append(normalized, origin)
 		}
 		cfg.MCP.AllowedOrigins = normalized
+	}
+
+	cfg.AI.Provider = strings.ToLower(strings.TrimSpace(cfg.AI.Provider))
+	if cfg.AI.Provider == "" {
+		cfg.AI.Provider = "openai"
+	}
+	if cfg.AI.Provider != "openai" && cfg.AI.Provider != "anthropic" {
+		return fmt.Errorf("ai.provider must be \"openai\" or \"anthropic\", got %q", cfg.AI.Provider)
+	}
+	if strings.TrimSpace(cfg.AI.BaseURL) != "" {
+		u, err := url.Parse(strings.TrimSpace(cfg.AI.BaseURL))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("ai.base_url %q must be a valid http or https URL", cfg.AI.BaseURL)
+		}
+		cfg.AI.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.AI.BaseURL), "/")
+	}
+	if cfg.AI.MaxSteps <= 0 {
+		cfg.AI.MaxSteps = 12
+	}
+	if cfg.AI.MaxSteps > 25 {
+		cfg.AI.MaxSteps = 25
 	}
 
 	return nil

@@ -65,6 +65,7 @@ var publicSessionTiers = map[string]SafetyTier{
 	"/discopanel.v1.MinecraftService/GetModLoaders":        TierRead,
 	"/discopanel.v1.MinecraftService/GetDockerImages":      TierRead,
 	"/discopanel.v1.SupportService/GetVersionStatus":       TierRead,
+	"/discopanel.v1.AIService/GetAIStatus":                 TierRead,
 }
 
 // Catalog holds all discovered discopanel.v1 unary RPCs.
