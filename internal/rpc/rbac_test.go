@@ -138,7 +138,7 @@ func TestSeededDefaultRoleMatrix(t *testing.T) {
 	ops := []string{"servers:start", "servers:stop", "servers:restart"}
 	want := map[string][]string{
 		"admin":     {"*:*"},
-		"user":      append(append(slices.Clone(browse), ops...), "servers:command"),
+		"user":      append(append(slices.Clone(browse), ops...), "servers:command", "ai:read"),
 		"module":    {"servers:read", "server_properties:read", "modpacks:read"},
 		"doctor":    append([]string{"servers:read", "server_properties:read", "settings:read", "modpacks:read", "mods:read", "mods:create", "mods:update", "mods:delete"}, ops...),
 		"bot":       append([]string{"servers:read", "servers:command", "modules:read", "modules:update", "files:read"}, ops...),

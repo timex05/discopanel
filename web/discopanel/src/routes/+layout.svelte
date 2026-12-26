@@ -62,12 +62,16 @@
 		ChevronRight,
 		RefreshCcw,
 		Info,
-		WifiOff
+		WifiOff,
+		Sparkles
 	} from '@lucide/svelte';
 	import type { User } from '$lib/proto/discopanel/v1/storage_pb';
 	import type { GetVersionStatusResponse } from '$lib/proto/discopanel/v1/support_pb';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+	import { aiChat } from '$lib/stores/ai-chat.svelte';
+	import { aiContext } from '$lib/stores/ai-context.svelte';
+	import DiscoAISidebar from '$lib/components/ai/disco-ai-sidebar.svelte';
 
 	let { children } = $props();
 	let versionStatus = $state<GetVersionStatusResponse | null>(null);
@@ -101,11 +105,13 @@
 		`System modules running: ${systemRunning.map((m) => m.name).join(', ')}`
 	);
 
-	let currentServerName = $derived.by(() => {
+	let currentServer = $derived.by(() => {
 		const match = page.url.pathname.match(/^\/servers\/([^/]+)/);
 		if (!match || match[1] === 'new') return null;
-		return servers.find((s) => s.id === match[1])?.name ?? null;
+		return servers.find((s) => s.id === match[1]) ?? null;
 	});
+
+	let currentServerName = $derived(currentServer?.name ?? null);
 
 	type SectionUrl =
 		| '/'
@@ -219,6 +225,41 @@
 			.getVersionStatus({}, silentCallOptions)
 			.then((res) => (versionStatus = res))
 			.catch(() => (versionStatus = null));
+		aiChat.refreshStatus();
+	});
+
+	// Keep per-user DiscoAI localStorage history isolated per signed-in user
+	$effect(() => {
+		if (sessionKey === null) return;
+		aiChat.syncUser(user?.id ?? 'anonymous');
+	});
+
+	// Keep DiscoAI aware of the active route, tab, and server
+	$effect(() => {
+		const rawTab = page.url.searchParams.get('tab') ?? undefined;
+		let activeTab = rawTab;
+		if (currentServer && !activeTab) {
+			activeTab = 'overview';
+		}
+		aiContext.syncRoute({
+			pathname: page.url.pathname,
+			section: crumb.section,
+			activeTab,
+			server: currentServer
+		});
+	});
+
+	// Keyboard shortcut Ctrl+I / Cmd+I to toggle DiscoAI sidebar
+	onMount(() => {
+		const onKeydown = (e: KeyboardEvent) => {
+			if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') {
+				if (!aiChat.available) return;
+				e.preventDefault();
+				aiChat.toggle();
+			}
+		};
+		window.addEventListener('keydown', onKeydown);
+		return () => window.removeEventListener('keydown', onKeydown);
 	});
 
 	// Watch for modpack updates while signed in
@@ -643,12 +684,30 @@
 						>
 							<RefreshCcw class="size-4 {refreshing ? 'animate-spin' : ''}" />
 						</Button>
+
+						{#if aiChat.available}
+							<Button
+								variant={aiChat.open ? 'secondary' : 'outline'}
+								size="sm"
+								class="h-8 shrink-0 gap-1.5 px-2.5 text-xs {aiChat.open
+									? 'border-primary/30 text-primary'
+									: 'text-foreground'}"
+								onclick={() => aiChat.toggle()}
+								title="Toggle DiscoAI (Ctrl+I)"
+							>
+								<Sparkles class="size-3.5 text-primary" />
+								<span class="hidden sm:inline">DiscoAI</span>
+							</Button>
+						{/if}
 					</div>
 				</div>
 			</header>
-			<main class="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-				{@render children?.()}
-			</main>
+			<div class="relative flex min-h-0 flex-1 overflow-hidden">
+				<main class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+					{@render children?.()}
+				</main>
+				<DiscoAISidebar />
+			</div>
 		</SidebarInset>
 	</SidebarProvider>
 {/if}

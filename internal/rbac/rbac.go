@@ -126,6 +126,7 @@ func (e *Enforcer) SeedDefaultPolicies(anonymousEnabled bool) error {
 		"admin": {{}}, // Empty grant seeds wildcard access
 		"user": append(append(readGrants(browse...), serverOps...),
 			grant{optionsv1.ResourceType_RESOURCE_TYPE_SERVERS, optionsv1.ActionType_ACTION_TYPE_COMMAND},
+			grant{optionsv1.ResourceType_RESOURCE_TYPE_AI, optionsv1.ActionType_ACTION_TYPE_READ},
 		),
 		"module": readGrants(
 			optionsv1.ResourceType_RESOURCE_TYPE_SERVERS,

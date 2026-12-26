@@ -127,6 +127,7 @@ enum ResourceType {
   RESOURCE_TYPE_SETTINGS = 12 [(value) = {label: "Settings"}];
   RESOURCE_TYPE_SUPPORT = 13 [(value) = {label: "Support"}];
   RESOURCE_TYPE_UPLOADS = 14 [(value) = {label: "Uploads"}];
+  RESOURCE_TYPE_AI = 15 [(value) = {label: "DiscoAI"}];
 }
 
 // Operations permission rows grant

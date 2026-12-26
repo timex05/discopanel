@@ -7,6 +7,7 @@
 	import RoleSettings from '$lib/components/role-settings.svelte';
 	import NetworkTopology from '$lib/components/network/network-topology.svelte';
 	import AuthSettings from '$lib/components/auth-settings.svelte';
+	import AISettings from '$lib/components/ai-settings.svelte';
 	import SupportSettings from '$lib/components/support-settings.svelte';
 	import LogsSettings from '$lib/components/logs-settings.svelte';
 	import { PageHeader, EmptyState, TabRail } from '$lib/components/app';
@@ -36,6 +37,11 @@
 			desc: 'Live map of listeners, routes, and everything they reach'
 		},
 		{ key: 'auth', label: 'Auth', desc: 'Login methods, registration, and single sign-on' },
+		{
+			key: 'ai',
+			label: 'DiscoAI',
+			desc: 'Global AI provider, model, and WebUI assistant configuration'
+		},
 		{ key: 'logs', label: 'Logs', desc: 'Live DiscoPanel application logs' },
 		{
 			key: 'support',
@@ -173,6 +179,8 @@
 				{#if visibleTabs.length > 0}
 					{#if activeTab === 'auth' && showSettings}
 						<AuthSettings />
+					{:else if activeTab === 'ai' && showSettings}
+						<AISettings />
 					{:else if activeTab === 'support' && showSettings}
 						<SupportSettings />
 					{:else if activeTab === 'users' && showUsers}

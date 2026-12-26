@@ -116,6 +116,17 @@ mcp:
   read_only: false # Restrict MCP tools to read-only operations
   allowed_origins: [] # Optional cross-origin allowlist for browser-based MCP clients
 
+# DiscoAI WebUI assistant configuration (can also be managed in Settings > DiscoAI)
+ai:
+  enabled: false # Enable the DiscoAI sidebar assistant in the WebUI
+  provider: "openai" # "openai" (OpenAI-compatible: OpenAI, OpenRouter, Ollama, LiteLLM, vLLM) or "anthropic"
+  base_url: "https://api.openai.com/v1" # Provider API base URL
+  api_key: "" # Provider API key (optional for local Ollama/vLLM endpoints)
+  model: "gpt-4o-mini" # Default model ID
+  system_prompt: "" # Optional extra instructions appended to DiscoAI's system prompt
+  max_steps: 12 # Maximum tool-calling iterations per message (1-25)
+  read_only: false # Restrict DiscoAI to read-only MCP tools globally
+
 # Minecraft routing
 proxy:
   enabled: true

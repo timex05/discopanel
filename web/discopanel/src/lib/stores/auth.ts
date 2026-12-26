@@ -363,6 +363,9 @@ export const canReadSettings = derived(authStore, ($auth) =>
 export const canUpdateSettings = derived(authStore, ($auth) =>
 	checkPermission($auth.permissions, ResourceType.SETTINGS, ActionType.UPDATE)
 );
+export const canUseAI = derived(authStore, ($auth) =>
+	checkPermission($auth.permissions, ResourceType.AI, ActionType.READ)
+);
 
 // True when user can view any settings tab
 export const canAccessSettings = derived(
