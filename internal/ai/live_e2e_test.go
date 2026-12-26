@@ -146,8 +146,14 @@ func TestLiveProviderEndToEnd(t *testing.T) {
 				Section:  "Servers",
 			},
 		})
-		var calledListServers, sawDone bool
+		var calledListServers, sawDone, sawStatus, sawThinking bool
 		for _, ev := range evs {
+			if ev.Type == "status" {
+				sawStatus = true
+			}
+			if ev.Type == "thinking_delta" && ev.Text != "" {
+				sawThinking = true
+			}
 			if ev.Type == "tool_result" && ev.Name == "list_servers" && !ev.IsError {
 				calledListServers = true
 			}
@@ -155,7 +161,10 @@ func TestLiveProviderEndToEnd(t *testing.T) {
 				sawDone = true
 			}
 		}
-		t.Logf("Turn 1 response: %s", text)
+		t.Logf("Turn 1 response (status=%v, thinking=%v): %s", sawStatus, sawThinking, text)
+		if !sawStatus {
+			t.Fatalf("expected status SSE events")
+		}
 		if !calledListServers {
 			t.Fatalf("expected list_servers tool_result, got events: %+v", evs)
 		}

@@ -43,6 +43,7 @@ type Event struct {
 	Destructive bool            `json:"destructive,omitempty"`
 	DurationMs  int64           `json:"duration_ms,omitempty"`
 	ToolCalls   []ToolCall      `json:"tool_calls,omitempty"`
+	Step        int             `json:"step,omitempty"`
 	Status      string          `json:"status,omitempty"`
 	Message     string          `json:"message,omitempty"`
 }
@@ -69,6 +70,10 @@ func RunAgent(
 	}
 	if bridge == nil {
 		return errors.New("MCP bridge is not initialized")
+	}
+
+	if err := emit(Event{Type: "status", Status: "connecting", Message: "Connecting tools…"}); err != nil {
+		return err
 	}
 
 	session, err := bridge.Connect(ctx, caller, cfg.ReadOnly)
@@ -143,6 +148,16 @@ func RunAgent(
 	}
 
 	for step := 0; step < maxSteps; step++ {
+		statusMsg := "Thinking…"
+		statusKind := "thinking"
+		if step > 0 {
+			statusMsg = fmt.Sprintf("Analyzing tool results (step %d)…", step+1)
+			statusKind = "analyzing"
+		}
+		if err := emit(Event{Type: "status", Status: statusKind, Step: step + 1, Message: statusMsg}); err != nil {
+			return err
+		}
+
 		turn, err := provider.StreamChat(ctx, ChatRequest{
 			System:   systemPrompt,
 			Messages: messages,
