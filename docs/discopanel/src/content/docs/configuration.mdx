@@ -41,7 +41,7 @@ How values are written:
 | Kind of option | Environment value | Example |
 |---|---|---|
 | Plain values | As is | `DISCOPANEL_PROXY_ENABLED=false` |
-| Lists (`auth.oidc.scopes`, `auth.oidc.required_values`, `proxy.trusted_proxies`) | Comma separated | `DISCOPANEL_AUTH_OIDC_SCOPES=openid,profile,email` |
+| Lists (`auth.oidc.scopes`, `auth.oidc.required_values`, `proxy.trusted_proxies`, `mcp.allowed_origins`) | Comma separated | `DISCOPANEL_AUTH_OIDC_SCOPES=openid,profile,email` |
 | Maps (`docker.labels`, `auth.oidc.role_mapping`, `minecraft.global_config`) | A JSON object | `DISCOPANEL_AUTH_OIDC_ROLE_MAPPING={"admins":"admin"}` |
 
 `proxy.tls.certificates` is a list of objects and has no environment form. Set it in `config.yaml`.
@@ -60,6 +60,7 @@ Most installs only ever touch a few of these:
 | `auth` | Local accounts, registration, and [OIDC providers](/guides/oidc/keycloak/). |
 | `minecraft.global_config` | Defaults for new servers. Per-server overrides in Properties. |
 | `module` | [Module](/guides/modules/) port range and `doctor_enabled`. |
+| `mcp` | Built-in Streamable HTTP [MCP server](/guides/mcp/) at `/mcp`, read-only mode, and allowed origins. |
 | `docker` | Socket, container labels, `runtime_image` registry mirror, and `agent_url` telemetry address override. Agent address auto-detected by default. `log_driver` is empty by default, which means `local` on Docker and `json-file` on Podman (Podman has no `local` driver). |
 | `diagnostics` | Startup checks and release check. |
 | `telemetry` | Hourly hub heartbeat. See [Hub](#hub). |

@@ -24,7 +24,7 @@ Because managing Minecraft servers shouldn't be difficult:
 - **Modpack Support** - Native CurseForge and Modrinth integration that actually downloads the mods/modpacks you tell it to
 - **Web UI** - Clean interface that doesn't look like it crawled out of 2003
 - **Auto-everything** - Auto-start, auto-stop, auto-pause. Set it and forget it
-- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can easily generate an api client within your own project
+- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can easily generate an api client within your own project, or enable the built-in Streamable HTTP MCP server at `/mcp` for AI agents and MCP clients
 
 ## Quick Start
 
@@ -185,6 +185,12 @@ services:
 - Admin and user roles out of the box, plus custom roles scoped down to single servers
 - Recovery key system (because passwords get forgotten)
 - Session management and JWT tokens
+
+### Built-in MCP Server
+- Opt-in Streamable HTTP MCP endpoint at `/mcp` (`mcp.enabled: true` or `DISCOPANEL_MCP_ENABLED=true`)
+- Reuses DiscoPanel Bearer API tokens, Casbin RBAC, and response redaction
+- Includes curated tools for servers, console, UTF-8 files, properties, mods, tasks, modules, diagnostics, and proxy status, plus dynamic discovery and invocation for all 14 `discopanel.v1` API services
+- Optional `mcp.read_only: true` mode restricts MCP clients to read-only operations
 
 ## FAQ
 
