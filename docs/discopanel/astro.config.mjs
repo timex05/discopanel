@@ -61,6 +61,7 @@ export default defineConfig({
 							],
 						},
 						{ label: 'Users & Roles', slug: 'guides/users' },
+						{ label: 'MCP Server', slug: 'guides/mcp' },
 						{
 							label: 'OIDC',
 							items: [

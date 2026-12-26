@@ -1,0 +1,140 @@
+---
+title: MCP Server
+description: Connect AI agents and MCP clients to DiscoPanel over Streamable HTTP.
+---
+
+DiscoPanel includes a built-in Model Context Protocol (MCP) server at `/mcp`. It uses stateless Streamable HTTP, authenticates callers with existing DiscoPanel Bearer tokens, enforces Casbin RBAC on every request, and exposes all 14 `discopanel.v1` API services.
+
+The endpoint is disabled by default. When disabled, `/mcp` returns `404 Not Found`.
+
+## Enable the MCP server
+
+Turn it on in `config.yaml`:
+
+```yaml
+mcp:
+  enabled: true
+  read_only: false
+  allowed_origins: []
+```
+
+Or through environment variables:
+
+```bash
+DISCOPANEL_MCP_ENABLED=true
+DISCOPANEL_MCP_READ_ONLY=false
+DISCOPANEL_MCP_ALLOWED_ORIGINS=""
+```
+
+| Option | Default | Environment variable | Effect |
+|---|---|---|---|
+| `mcp.enabled` | `false` | `DISCOPANEL_MCP_ENABLED` | Mounts the Streamable HTTP MCP handler at `/mcp`. |
+| `mcp.read_only` | `false` | `DISCOPANEL_MCP_READ_ONLY` | Hides all write and destructive tools and rejects non-read API calls. |
+| `mcp.allowed_origins` | `[]` | `DISCOPANEL_MCP_ALLOWED_ORIGINS` | Comma-separated list of extra `Origin` values allowed for browser-based MCP clients. |
+
+## Authentication
+
+Every `/mcp` request authenticates the `Authorization: Bearer <token>` header against DiscoPanel's existing auth system:
+
+- **API tokens (recommended):** Mint a personal `dp_...` token on your **Profile** page in DiscoPanel. The token inherits your user roles and stops working the moment you revoke it or deactivate the account. See [Users & Roles](/guides/users/#api-tokens).
+- **Session JWTs:** Standard panel login tokens also work.
+- **Anonymous access:** If `auth.anonymous_access` is enabled and no `Authorization` header is sent, requests run as the `anonymous` role.
+- **Auth disabled:** If both local auth and OIDC are disabled, requests run as the built-in `admin` system user. Keep `mcp.enabled: false` or `mcp.read_only: true` if an unauthenticated panel is reachable over a network.
+
+Missing or invalid tokens when authentication is required return HTTP `401 Unauthorized` with `WWW-Authenticate: Bearer`.
+
+## Connect a client
+
+Point any Streamable HTTP MCP client at `http://<panel-host>:8080/mcp` (or `https://<your-domain>/mcp` when TLS is enabled) with an `Authorization: Bearer dp_<token>` header.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http discopanel https://panel.example.com/mcp \
+  --header "Authorization: Bearer dp_your_token_here"
+```
+
+### Generic MCP JSON config (Cursor, VS Code, Claude Desktop bridges)
+
+```json
+{
+  "mcpServers": {
+    "discopanel": {
+      "url": "https://panel.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer dp_your_token_here"
+      }
+    }
+  }
+}
+```
+
+## Permissions, safety tiers, and read-only mode
+
+MCP calls dispatch in-process through DiscoPanel's ConnectRPC handler pipeline. Every call runs through the same authentication, Casbin RBAC, object-scope checks, audit logging, and `protogorm.Scrub` response redaction as direct RPC requests.
+
+- **Per-caller tool filtering:** `tools/list` and `api_list_operations` only include tools and RPCs that the caller's roles can invoke. A role scoped to one server can still call `get_server` on that server and gets `permission_denied` on every other server.
+- **Safety tiers:** Every RPC in `discopanel.v1` belongs to one of three tiers, reflected in MCP `ToolAnnotations` (`readOnlyHint` and `destructiveHint`):
+  - `read`: Read-only RPCs (`ACTION_TYPE_READ` and read-only session or public lookups).
+  - `write`: Non-destructive mutations (`CREATE`, `UPDATE`, `START`, `STOP`, `RESTART`, `COMMAND`, login, password change, token creation).
+  - `destructive`: All `DELETE` RPCs plus `ServerService.RecreateServer`, `ServerService.RestoreBackup`, `ServerService.ClearServerLogs`, `ModuleService.RecreateModule`, `AuthService.DeleteAPIToken`, and `AuthService.UseRecoveryKey`.
+- **Read-only mode:** Set `mcp.read_only: true` (`DISCOPANEL_MCP_READ_ONLY=true`) to omit all write and destructive tools from `tools/list` and reject mutating calls. Note that `FileService.ListHostFiles` requires `settings:update`, so it classifies as `write` and stays blocked in read-only mode.
+- **Origin check:** Requests without an `Origin` header (standard CLI and desktop MCP clients) are allowed. Requests with an `Origin` header must match the panel's own origin or an entry in `mcp.allowed_origins`; other origins receive HTTP `403 Forbidden`.
+
+## Tools
+
+DiscoPanel exposes two layers of tools so clients get direct access to frequent workflows without loading 150+ protobuf schemas into every turn.
+
+### Curated operator tools
+
+| Area | Read-only tools | Write tools | Destructive tools |
+|---|---|---|---|
+| Servers | `list_servers`, `get_server`, `get_server_logs`, `get_server_performance`, `list_backups` | `create_server`, `update_server`, `start_server`, `stop_server`, `restart_server`, `send_command`, `send_chat` | `delete_server`, `recreate_server`, `restore_backup` |
+| Files | `list_files`, `read_file` | `write_file`, `rename_file`, `create_folder` | `delete_file` |
+| Properties | `get_server_properties` | `update_server_properties` | |
+| Mods and modpacks | `list_mods`, `search_modpacks` | `install_mod` | `delete_mod` |
+| Tasks and modules | `list_tasks`, `list_modules`, `get_module_logs` | `trigger_task` | |
+| System and proxy | `get_diagnostics`, `get_proxy_status` | | |
+
+Notes on curated tools:
+
+- `read_file` decodes `FileService.GetFile` bytes as UTF-8, supports `offset_line` and `max_lines` (default 500 lines, capped at 256 KiB), and returns a `binary: true` summary instead of binary data for files such as `.jar` archives.
+- `write_file` accepts plain UTF-8 text and encodes it for `FileService.UpdateFile`.
+- `get_server_logs` and `get_module_logs` default `tail` to 100 lines and cap it at 2000 lines.
+
+### Full API tools
+
+All 14 `discopanel.v1` services (including users, roles, invites, auth settings, API tokens, global settings, proxy listeners, module templates, support bundles, Minecraft version catalogs, and chunked uploads) are reachable through five discovery and invocation tools:
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `api_list_operations` | `read` | List permitted `discopanel.v1` RPCs, optionally filtered by `service`, `query`, or `tier`. |
+| `api_describe_operation` | `read` | Return the safety tier, permission requirement, and JSON Schemas for an RPC's request and response messages. |
+| `api_call_read` | `read` | Call any `read`-tier RPC. Rejects `write` and `destructive` operations. |
+| `api_call_write` | `write` | Call any `write`-tier RPC. Omitted in read-only mode; rejects `destructive` operations. |
+| `api_call_destructive` | `destructive` | Call any `destructive`-tier RPC. Omitted in read-only mode. |
+
+Typical workflow for an endpoint without a curated tool:
+
+1. Call `api_list_operations` with `{"service": "RoleService"}`.
+2. Call `api_describe_operation` with `{"operation": "RoleService.CreateRole"}` to inspect the JSON schema.
+3. Call `api_call_write` with `{"operation": "RoleService.CreateRole", "params": { ... }}`.
+
+Raw JSON responses from `api_call_*` are truncated at 512 KiB with a notice if a payload exceeds the limit.
+
+## Resources
+
+The MCP server registers five read-only resources, filtered by the caller's permissions:
+
+| URI | MIME type | Content |
+|---|---|---|
+| `discopanel://servers` | `application/json` | Server list visible to the caller. |
+| `discopanel://diagnostics` | `application/json` | Latest diagnostic report. |
+| `discopanel://servers/{id}` | `application/json` | Details for one server. |
+| `discopanel://servers/{id}/logs` | `text/plain` | Last 200 log lines for one server. |
+| `discopanel://servers/{id}/properties` | `application/json` | Categorized properties for one server. |
+
+## Transport notes
+
+- The handler runs in stateless Streamable HTTP mode (`POST /mcp`). It does not allocate server-side sessions or require `Mcp-Session-Id`, so panel restarts do not invalidate connected clients and token revocation takes effect on the next request.
+- Per the MCP Streamable HTTP specification for stateless servers, `GET /mcp` and `DELETE /mcp` return `405 Method Not Allowed`.
