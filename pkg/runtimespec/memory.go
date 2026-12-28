@@ -6,10 +6,19 @@ import (
 	"strings"
 
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
+	"github.com/discohaus/discopanel/pkg/protometa"
 )
 
 // Populates default heap limits and validates server memory
 func NormalizeServerMemory(server *v1.Server) error {
+	if protometa.Loader(server.ModLoader).GetNativeRuntime() {
+		if server.Memory < 256 {
+			return fmt.Errorf("server memory must be at least 256 MB")
+		}
+		server.MemoryMin = 0
+		server.MemoryMax = 0
+		return nil
+	}
 	if server.Memory < 1024 {
 		return fmt.Errorf("server memory must be at least 1024 MB")
 	}
@@ -63,6 +72,11 @@ func DefaultHeapForMemory(memoryMB int) (initMB, maxMB int) {
 
 // Copies server heap sizing into ServerProperties fields
 func SyncPropertiesMemory(c *v1.ServerProperties, server *v1.Server) {
+	if protometa.Loader(server.ModLoader).GetNativeRuntime() {
+		c.InitMemory = nil
+		c.MaxMemory = nil
+		return
+	}
 	initMB, maxMB := int(server.MemoryMin), int(server.MemoryMax)
 	defInit, defMax := DefaultHeapForMemory(int(server.Memory))
 	if initMB <= 0 {

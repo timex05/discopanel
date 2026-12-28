@@ -414,6 +414,24 @@ enum ModLoader {
       pack_source: PACK_SOURCE_CURSEFORGE
     }
   ];
+  MOD_LOADER_PUMPKIN = 31 [
+    (discopanel.options.v1.value) = {
+      label: "Pumpkin"
+      desc: "High-performance Minecraft server written in Rust"
+    },
+    (discopanel.options.v1.loader) = {
+      category: MOD_LOADER_CATEGORY_OTHER
+      mods_directory: "plugins"
+      native_runtime: true
+      experimental: true
+      mod_extensions: [
+        ".wasm",
+        ".so",
+        ".dll",
+        ".dylib"
+      ]
+    }
+  ];
 }
 
 // Task type enumeration

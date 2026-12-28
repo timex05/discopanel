@@ -69,3 +69,31 @@ func TestLoaderNameRoundTrip(t *testing.T) {
 		t.Error("unknown name parsed to a loader")
 	}
 }
+
+func TestPumpkinLoaderMetadata(t *testing.T) {
+	info := LoaderFor(v1.ModLoader_MOD_LOADER_PUMPKIN)
+	if !IsNativeLoader(v1.ModLoader_MOD_LOADER_PUMPKIN) || !info.Info.NativeRuntime {
+		t.Fatal("Pumpkin must be marked as a native runtime loader")
+	}
+	if !info.Info.Experimental {
+		t.Fatal("Pumpkin must be marked as experimental")
+	}
+	if IsNativeLoader(v1.ModLoader_MOD_LOADER_PAPER) || LoaderFor(v1.ModLoader_MOD_LOADER_PAPER).Info.Experimental {
+		t.Fatal("Paper must not be marked as native or experimental")
+	}
+	if info.Info.ModsDirectory != "plugins" || !info.Info.SupportsPlugins {
+		t.Fatalf("expected Pumpkin plugins directory, got %q (supportsPlugins=%v)", info.Info.ModsDirectory, info.Info.SupportsPlugins)
+	}
+	if !IsValidModFile("myplugin.wasm", v1.ModLoader_MOD_LOADER_PUMPKIN) {
+		t.Error("expected .wasm to be valid for Pumpkin")
+	}
+	if !IsValidModFile("native.so", v1.ModLoader_MOD_LOADER_PUMPKIN) {
+		t.Error("expected .so to be valid for Pumpkin")
+	}
+	if IsValidModFile("paper.jar", v1.ModLoader_MOD_LOADER_PUMPKIN) {
+		t.Error("expected .jar to be rejected for Pumpkin")
+	}
+	if !IsValidModFile("paper.jar", v1.ModLoader_MOD_LOADER_PAPER) {
+		t.Error("expected .jar to remain valid for Paper")
+	}
+}

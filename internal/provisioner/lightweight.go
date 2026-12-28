@@ -4,7 +4,6 @@ package provisioner
 import (
 	"archive/zip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	pkgfiles "github.com/discohaus/discopanel/pkg/files"
 	"github.com/discohaus/discopanel/pkg/hub"
-	"github.com/discohaus/discopanel/pkg/minecraft"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 	"github.com/discohaus/discopanel/pkg/runtimespec"
 )
@@ -41,9 +40,6 @@ const (
 	nanoLimboSettingsFile = "settings.yml"
 	glowstoneConfigFile   = "config/glowstone.yml"
 )
-
-// Schematic Limbo generates when the world has none
-const limboDefaultSchematic = "spawn.schem"
 
 // Largest loader config file read into memory
 const maxLoaderConfigBytes = 1 << 20
@@ -258,66 +254,12 @@ func setYAMLBlockValue(content, block, key, value string) string {
 	return strings.Join(slices.Insert(lines, start+1, indent+entry), "\n")
 }
 
-// Rewrites shared server.properties values into Limbo formats
-func adaptLimboProperties(props minecraft.PropertiesFile, dataPath string) {
-	existing, err := minecraft.LoadPropertiesFile(dataPath)
-	if err != nil {
-		existing = minecraft.PropertiesFile{}
-	}
-
-	level := props["level-name"]
-	if level == "" {
-		level = existing["level-name"]
-	}
-	props["level-name"] = limboLevelName(level)
-
-	// Limbo parses these values as JSON text components
-	for _, key := range []string{"motd", "resource-pack-prompt"} {
-		value, managed := props[key]
-		if !managed {
-			// Leave components Limbo or the admin already wrote
-			value = existing[key]
-			if strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[") || strings.HasPrefix(value, `"`) {
-				continue
-			}
-		}
-		if value != "" {
-			props[key] = limboComponent(value)
-		}
-	}
-}
-
 // Pairs a Limbo world key with its schematic file
 func limboLevelName(level string) string {
-	name, schematic, _ := strings.Cut(level, ";")
-	var key strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
-		// World keys only allow lowercase resource characters
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || strings.ContainsRune("._-/", r) {
-			key.WriteRune(r)
-		} else {
-			key.WriteRune('_')
-		}
-	}
-	if key.Len() == 0 {
-		key.WriteString("world")
-	}
-	if schematic = strings.TrimSpace(schematic); schematic == "" {
-		schematic = limboDefaultSchematic
-	}
-	return key.String() + ";" + schematic
+	return adapter.LimboLevelName(level)
 }
 
 // Converts plain text into the JSON component Limbo parses
 func limboComponent(text string) string {
-	component := strings.TrimSpace(text)
-	if !(strings.HasPrefix(component, "{") || strings.HasPrefix(component, "[")) || !json.Valid([]byte(component)) {
-		encoded, err := json.Marshal(map[string]string{"text": text})
-		if err != nil {
-			return ""
-		}
-		component = string(encoded)
-	}
-	// Java properties files treat backslashes as escapes
-	return strings.ReplaceAll(component, `\`, `\\`)
+	return adapter.LimboComponent(text)
 }

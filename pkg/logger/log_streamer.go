@@ -42,6 +42,13 @@ const maxLogLineBytes = 1 << 20
 // Initial bufio read buffer size for container log streams
 const logReadBuffer = 64 << 10
 
+// Intercepts matching live log lines without appending or broadcasting them
+type logCapture struct {
+	match  func(line string) (consume bool, done bool)
+	ch     chan string
+	closed bool
+}
+
 // Manages buffered container logs and live subscribers per key
 type LogStreamer struct {
 	docker      logSource
@@ -51,6 +58,8 @@ type LogStreamer struct {
 	maxEntries  int
 	subscribers map[string]map[chan *v1.LogEntry]bool
 	subMu       sync.RWMutex
+	captures    map[string][]*logCapture
+	captureMu   sync.Mutex
 }
 
 func NewLogStreamer(dockerClient *client.Client, log *Logger, maxEntriesPerStream int) *LogStreamer {
@@ -68,6 +77,7 @@ func newLogStreamer(source logSource, log *Logger, maxEntriesPerStream int) *Log
 		log:         log,
 		maxEntries:  maxEntriesPerStream,
 		subscribers: make(map[string]map[chan *v1.LogEntry]bool),
+		captures:    make(map[string][]*logCapture),
 	}
 }
 
@@ -381,6 +391,10 @@ func (ls *LogStreamer) newEntry(line string, stamp time.Time) *v1.LogEntry {
 
 // Appends and broadcasts a line, returning true if superseded
 func (ls *LogStreamer) deliverLine(stream *LogStream, gen int, line string) bool {
+	if ls.interceptCapture(stream.key, line) {
+		return false
+	}
+
 	entry := ls.newEntry(line, time.Now())
 	if entry == nil {
 		return false
@@ -604,6 +618,74 @@ func (ls *LogStreamer) Unsubscribe(key string, ch chan *v1.LogEntry) {
 			delete(ls.subscribers, key)
 		}
 	}
+}
+
+// Registers a silent line interceptor for key; matching lines are delivered to the returned channel and omitted from console history/broadcasts
+func (ls *LogStreamer) RegisterCapture(key string, match func(line string) (consume bool, done bool)) (<-chan string, func()) {
+	cap := &logCapture{
+		match: match,
+		ch:    make(chan string, 128),
+	}
+
+	ls.captureMu.Lock()
+	ls.captures[key] = append(ls.captures[key], cap)
+	ls.captureMu.Unlock()
+
+	cancel := func() {
+		ls.captureMu.Lock()
+		defer ls.captureMu.Unlock()
+		ls.removeCaptureLocked(key, cap)
+	}
+	return cap.ch, cancel
+}
+
+func (ls *LogStreamer) removeCaptureLocked(key string, target *logCapture) {
+	list := ls.captures[key]
+	for i, c := range list {
+		if c == target {
+			list = append(list[:i], list[i+1:]...)
+			if len(list) == 0 {
+				delete(ls.captures, key)
+			} else {
+				ls.captures[key] = list
+			}
+			break
+		}
+	}
+	if !target.closed {
+		target.closed = true
+		close(target.ch)
+	}
+}
+
+func (ls *LogStreamer) interceptCapture(key, line string) bool {
+	ls.captureMu.Lock()
+	defer ls.captureMu.Unlock()
+
+	list := ls.captures[key]
+	if len(list) == 0 {
+		return false
+	}
+
+	for _, c := range list {
+		consume, done := c.match(line)
+		if consume {
+			if !c.closed {
+				select {
+				case c.ch <- line:
+				default:
+				}
+			}
+			if done {
+				ls.removeCaptureLocked(key, c)
+			}
+			return true
+		}
+		if done {
+			ls.removeCaptureLocked(key, c)
+		}
+	}
+	return false
 }
 
 // Delivers a log entry to all active subscribers

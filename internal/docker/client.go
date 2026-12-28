@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/discohaus/discopanel/internal/adapter"
 	"github.com/discohaus/discopanel/internal/alias"
 	models "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/pkg/logger"
@@ -112,13 +114,14 @@ type HealthChecker interface {
 }
 
 type ClientConfig struct {
-	APIVersion   string
-	NetworkName  string
-	RuntimeImage string
-	DataDir      string
-	DNS          string
-	Labels       map[string]string
-	LogDriver    string
+	APIVersion         string
+	NetworkName        string
+	RuntimeImage       string
+	NativeRuntimeImage string
+	DataDir            string
+	DNS                string
+	Labels             map[string]string
+	LogDriver          string
 }
 
 type Client struct {
@@ -134,6 +137,10 @@ type Client struct {
 	// Cached panel URL for module containers
 	panelURLOnce sync.Once
 	panelURL     string
+
+	// Cached Docker daemon CPU architecture
+	archOnce   sync.Once
+	daemonArch string
 
 	// Cached log driver detected from daemon
 	logDriverMu      sync.Mutex
@@ -191,6 +198,18 @@ func (c *Client) ServerVersion(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("docker server version: %w", err)
 	}
 	return v.Version, nil
+}
+
+// Returns the Docker daemon CPU architecture, falling back to runtime.GOARCH
+func (c *Client) DaemonArchitecture(ctx context.Context) string {
+	c.archOnce.Do(func() {
+		if info, err := c.docker.Info(ctx); err == nil && info.Architecture != "" {
+			c.daemonArch = info.Architecture
+			return
+		}
+		c.daemonArch = runtime.GOARCH
+	})
+	return c.daemonArch
 }
 
 func (c *Client) GetDockerClient() *client.Client {
@@ -382,13 +401,16 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 
 	// Proxy servers always use default port internally
 	useProxy := len(server.ProxyHostnames) > 0
+	serverAdapter := adapter.For(server.ModLoader)
 	containerPort := models.InContainerPort(server)
 
 	c.log.Debug("Creating container for server %s with image %s", server.Id, imageName)
 
 	exposedPorts := nat.PortSet{
-		nat.Port(fmt.Sprintf("%d/tcp", containerPort)):   struct{}{},
-		nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort)): struct{}{},
+		nat.Port(fmt.Sprintf("%d/tcp", containerPort)): struct{}{},
+	}
+	if serverAdapter.SupportsRCON() {
+		exposedPorts[nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort))] = struct{}{}
 	}
 	for _, port := range server.AdditionalPorts {
 		protocol := protometa.Name(models.TransportOf(port.GetProtocol()))
@@ -400,9 +422,11 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 		portBindings[nat.Port(fmt.Sprintf("%d/tcp", containerPort))] = []nat.PortBinding{
 			{HostIP: "0.0.0.0", HostPort: fmt.Sprintf("%d", server.Port)},
 		}
-		// Bind RCON to localhost only
-		portBindings[nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort))] = []nat.PortBinding{
-			{HostIP: "127.0.0.1", HostPort: fmt.Sprintf("%d", server.Port+RCONPortOffset)},
+		if serverAdapter.SupportsRCON() {
+			// Bind RCON to localhost only
+			portBindings[nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort))] = []nat.PortBinding{
+				{HostIP: "127.0.0.1", HostPort: fmt.Sprintf("%d", server.Port+RCONPortOffset)},
+			}
 		}
 	}
 	for _, port := range server.AdditionalPorts {
@@ -432,6 +456,8 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 		Env:   env,
 		// Disable PTY since log streamer demuxes pipes directly
 		Tty:          false,
+		OpenStdin:    serverAdapter.NeedsContainerStdin(),
+		StdinOnce:    false,
 		AttachStdout: true,
 		AttachStderr: true,
 		StopTimeout:  &stopTimeout,
@@ -836,6 +862,23 @@ func (c *Client) Exec(ctx context.Context, containerID string, execCmd []string)
 	}
 
 	return stdout, stderr, nil
+}
+
+// Writes one command line to a container's attached stdin stream
+func (c *Client) SendContainerStdin(ctx context.Context, containerID, line string) error {
+	attach, err := c.docker.ContainerAttach(ctx, containerID, container.AttachOptions{
+		Stream: true,
+		Stdin:  true,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to attach to container stdin: %w", err)
+	}
+	defer attach.Close()
+
+	if _, err := io.WriteString(attach.Conn, line+"\n"); err != nil {
+		return fmt.Errorf("failed to write to container stdin: %w", err)
+	}
+	return nil
 }
 
 // Pulls missing image and refreshes existing ones asynchronously

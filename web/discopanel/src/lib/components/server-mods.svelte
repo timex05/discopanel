@@ -8,6 +8,7 @@
 	import { Loader2, Upload, Download, Trash2, Package, Search, X } from '@lucide/svelte';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import { onMount } from 'svelte';
+	import { loaderInfo } from '$lib/stores/loaders';
 	import { notify } from '$lib/stores/activity.svelte';
 	import type { Server, Mod } from '$lib/proto/discopanel/v1/storage_pb';
 	import { formatBytes } from '$lib/utils';
@@ -33,6 +34,14 @@
 	let filterText = $state('');
 	let dragActive = $state(false);
 
+	let modExtensions = $derived.by(() => {
+		const exts = $loaderInfo(server.modLoader)?.modExtensions;
+		return exts && exts.length > 0 ? exts : ['.jar'];
+	});
+	let acceptedExtensions = $derived([...modExtensions, '.zip']);
+	let acceptAttr = $derived(acceptedExtensions.join(','));
+	let acceptedLabel = $derived(acceptedExtensions.join(', '));
+
 	onMount(() => {
 		void loadMods();
 	});
@@ -53,11 +62,12 @@
 	}
 
 	async function uploadFiles(fileList: FileList | File[]) {
-		const files = Array.from(fileList).filter(
-			(f) => f.name.endsWith('.jar') || f.name.endsWith('.zip')
-		);
+		const files = Array.from(fileList).filter((f) => {
+			const lower = f.name.toLowerCase();
+			return acceptedExtensions.some((ext) => lower.endsWith(ext.toLowerCase()));
+		});
 		if (files.length === 0) {
-			notify.error('Only .jar and .zip files are supported');
+			notify.error(`Only ${acceptedLabel} files are supported`);
 			return;
 		}
 
@@ -221,7 +231,7 @@
 		>
 			<div class="flex items-center gap-2 text-sm font-medium text-primary">
 				<Upload class="size-4" />
-				Drop .jar or .zip files to upload
+				Drop {acceptedLabel} files to upload
 			</div>
 		</div>
 	{/if}
@@ -257,7 +267,7 @@
 						bind:this={fileInput}
 						type="file"
 						multiple
-						accept=".jar,.zip"
+						accept={acceptAttr}
 						onchange={handleFileSelect}
 						class="hidden"
 					/>
@@ -310,7 +320,7 @@
 				<EmptyState
 					icon={Package}
 					title="No {dirLabel.toLowerCase()} installed"
-					description="Upload .jar or .zip files, or drag and drop them anywhere here."
+					description="Upload {acceptedLabel} files, or drag and drop them anywhere here."
 				>
 					<Button onclick={() => fileInput?.click()} disabled={uploading} size="sm">
 						<Upload class="size-4" />

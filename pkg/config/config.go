@@ -123,8 +123,9 @@ type DockerConfig struct {
 	Host         string            `mapstructure:"host" json:"host"`
 	Version      string            `mapstructure:"version" json:"version"`
 	NetworkName  string            `mapstructure:"network_name" json:"network_name"`
-	RuntimeImage string            `mapstructure:"runtime_image" json:"runtime_image"` // Override for discoruntime repository
-	AgentURL     string            `mapstructure:"agent_url" json:"agent_url"`         // Panel URL for runtime containers, auto-detected if empty
+	RuntimeImage       string            `mapstructure:"runtime_image" json:"runtime_image"`               // Override for discoruntime repository
+	NativeRuntimeImage string            `mapstructure:"native_runtime_image" json:"native_runtime_image"` // Optional full image override for native (non-Java) servers such as Pumpkin
+	AgentURL           string            `mapstructure:"agent_url" json:"agent_url"`                       // Panel URL for runtime containers, auto-detected if empty
 	DNS          string            `mapstructure:"dns" json:"dns"`
 	Labels       map[string]string `mapstructure:"labels" json:"labels"`
 	LogDriver    string            `mapstructure:"log_driver" json:"log_driver"`

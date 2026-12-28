@@ -6,6 +6,7 @@
 	import { serversStore } from '$lib/stores/servers';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '$lib/components/ui/badge';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import {
 		DropdownMenu,
@@ -45,7 +46,7 @@
 	} from '$lib/proto/discopanel/v1/server_pb';
 	import { canStop, canRestart } from '$lib/server-status';
 	import { runServerAction, type ServerOp } from '$lib/server-actions';
-	import { loaderDisplayName, loaderInfo } from '$lib/stores/loaders';
+	import { loaderDisplayName, loaderInfo, loaderIsExperimental } from '$lib/stores/loaders';
 	import { formatDate } from '$lib/utils/time';
 	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { runtimeTagMajor, publishedJavaMajor } from '$lib/utils';
@@ -423,7 +424,17 @@
 								{/if}
 								{#if $loaderDisplayName(srv.modLoader)}
 									<span>·</span>
-									<span>{$loaderDisplayName(srv.modLoader)}</span>
+									<span class="inline-flex items-center gap-1.5">
+										<span>{$loaderDisplayName(srv.modLoader)}</span>
+										{#if $loaderIsExperimental(srv.modLoader)}
+											<Badge
+												variant="outline"
+												class="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+											>
+												Experimental
+											</Badge>
+										{/if}
+									</span>
 								{/if}
 								{#if modpackUpdatePending(srv)}
 									<button

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/internal/metrics"
@@ -113,8 +114,8 @@ func (p *Provisioner) Ensure(ctx context.Context, server *v1.Server, cfg *v1.Ser
 		return nil, fmt.Errorf("failed to create server data directory: %w", err)
 	}
 
-	// Require EULA acceptance before downloading server files
-	if !strings.EqualFold(strVal(cfg.Eula), "true") {
+	// Require EULA acceptance before downloading Mojang/Java server files
+	if adapter.For(server.ModLoader).RequiresEULA() && !strings.EqualFold(strVal(cfg.Eula), "true") {
 		return nil, fmt.Errorf("the Minecraft EULA must be accepted before the server can start")
 	}
 
@@ -170,8 +171,7 @@ func (p *Provisioner) Ensure(ctx context.Context, server *v1.Server, cfg *v1.Ser
 		}
 		p.action(ctx, server, "provisioner", v1.ServerActionKind_SERVER_ACTION_KIND_PROVISION_INSTALL,
 			metrics.Attrs{"loader": protometa.Name(result.Loader), "loader_version": result.LoaderVersion, "mc_version": result.McVersion},
-			"installed server files (%s %s, MC %s, Java %d)",
-			protometa.Name(result.Loader), result.LoaderVersion, result.McVersion, result.JavaMajor)
+			"%s", provisionSummary("installed server files", result))
 	} else {
 		result = &Result{
 			Loader:        manifest.Loader,
@@ -181,8 +181,7 @@ func (p *Provisioner) Ensure(ctx context.Context, server *v1.Server, cfg *v1.Ser
 			Modpack:       manifest.Modpack,
 			PackFiles:     manifest.PackFiles,
 		}
-		p.progress(server, "server files verified (%s %s, MC %s, Java %d)",
-			protometa.Name(result.Loader), result.LoaderVersion, result.McVersion, result.JavaMajor)
+		p.progress(server, "%s", provisionSummary("server files verified", result))
 	}
 
 	// Disable client-only mods on every modpack provision pass
@@ -321,6 +320,9 @@ var loaderInstallers = map[v1.ModLoader]installFunc{
 	},
 	v1.ModLoader_MOD_LOADER_PURPUR: func(p *Provisioner, ctx context.Context, server *v1.Server, cfg *v1.ServerProperties, desired *desiredModpack, force bool) (*Result, error) {
 		return p.installPurpur(ctx, server)
+	},
+	v1.ModLoader_MOD_LOADER_PUMPKIN: func(p *Provisioner, ctx context.Context, server *v1.Server, cfg *v1.ServerProperties, desired *desiredModpack, force bool) (*Result, error) {
+		return p.installPumpkin(ctx, server)
 	},
 	v1.ModLoader_MOD_LOADER_AUTO_CURSEFORGE: func(p *Provisioner, ctx context.Context, server *v1.Server, cfg *v1.ServerProperties, desired *desiredModpack, force bool) (*Result, error) {
 		return p.installPack(ctx, server, cfg, desired, force)
@@ -526,6 +528,8 @@ func launchTarget(spec *v1.LaunchSpec) string {
 		return spec.Jar
 	case v1.LaunchKind_LAUNCH_KIND_ARGS_FILE:
 		return spec.ArgsFile
+	case v1.LaunchKind_LAUNCH_KIND_BINARY:
+		return spec.Binary
 	default:
 		return spec.Exec
 	}
@@ -537,11 +541,22 @@ func launchTargetExists(dataPath string, spec *v1.LaunchSpec) bool {
 		return fileExists(joinData(dataPath, spec.Jar))
 	case v1.LaunchKind_LAUNCH_KIND_ARGS_FILE:
 		return fileExists(joinData(dataPath, spec.ArgsFile))
+	case v1.LaunchKind_LAUNCH_KIND_BINARY:
+		return spec.Binary != "" && fileExists(joinData(dataPath, spec.Binary))
 	case v1.LaunchKind_LAUNCH_KIND_CUSTOM:
 		return spec.Exec != ""
 	default:
 		return false
 	}
+}
+
+func provisionSummary(prefix string, result *Result) string {
+	if result.JavaMajor > 0 {
+		return fmt.Sprintf("%s (%s %s, MC %s, Java %d)",
+			prefix, protometa.Name(result.Loader), result.LoaderVersion, result.McVersion, result.JavaMajor)
+	}
+	return fmt.Sprintf("%s (%s %s, native)",
+		prefix, protometa.Name(result.Loader), result.LoaderVersion)
 }
 
 // Disables client-only mods while respecting user mod toggles

@@ -32,3 +32,8 @@ export const loaderDisplayName = derived(
 	loaderInfo,
 	(info) => (loader: ModLoader) => info(loader)?.displayName ?? ''
 );
+
+export const loaderIsExperimental = derived(
+	loaderInfo,
+	(info) => (loader: ModLoader) => info(loader)?.experimental ?? false
+);

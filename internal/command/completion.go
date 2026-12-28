@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/metrics"
 	"github.com/discohaus/discopanel/pkg/events"
@@ -59,6 +60,8 @@ func checkSupport(server *v1.Server) error {
 		return nil
 	case mcconsole.HelpSyntaxBukkit:
 		return nil
+	case mcconsole.HelpSyntaxPumpkin:
+		return nil
 	default:
 		return fmt.Errorf("unsupported mod loader: %v", server.ModLoader)
 	}
@@ -111,7 +114,11 @@ func (c *Completion) CreateEngine(ctx context.Context, serverID string) (mcconso
 		return nil, err
 	}
 
+	serverAdapter := adapter.For(server.ModLoader)
 	commands := mcconsole.CommandFunc(func(callCtx context.Context, command string) (string, error) {
+		if matcher := serverAdapter.NewHelpCaptureMatcher(); matcher != nil {
+			return c.sender.CaptureConsoleCommand(callCtx, serverID, command, matcher)
+		}
 		return c.sender.SendCommand(callCtx, serverID, command)
 	})
 	players := mcconsole.PlayerListFunc(func() ([]string, error) {

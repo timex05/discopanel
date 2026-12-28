@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '$lib/components/ui/badge';
 	import { Input } from '$lib/components/ui/input';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import {
@@ -33,7 +34,7 @@
 		isUp,
 		statusMeta
 	} from '$lib/server-status';
-	import { loaderDisplayName } from '$lib/stores/loaders';
+	import { loaderDisplayName, loaderIsExperimental } from '$lib/stores/loaders';
 	import { formatUptime } from '$lib/utils/time';
 	import { runServerAction, type ServerOp } from '$lib/server-actions';
 	import { notify } from '$lib/stores/activity.svelte';
@@ -312,7 +313,17 @@
 										<span>{server.mcVersion}</span>
 										{#if server.modLoader !== ModLoader.VANILLA && $loaderDisplayName(server.modLoader)}
 											<span>·</span>
-											<span>{$loaderDisplayName(server.modLoader)}</span>
+											<span class="inline-flex items-center gap-1.5">
+												<span>{$loaderDisplayName(server.modLoader)}</span>
+												{#if $loaderIsExperimental(server.modLoader)}
+													<Badge
+														variant="outline"
+														class="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+													>
+														Experimental
+													</Badge>
+												{/if}
+											</span>
 										{/if}
 										<span>·</span>
 										<span class="font-mono">{connectionLabel(server)}</span>

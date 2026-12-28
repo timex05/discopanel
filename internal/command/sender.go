@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/internal/metrics"
@@ -50,12 +52,19 @@ type Sender struct {
 	docker        *docker.Client
 	asyncCommands [][]string
 	agent         ConsoleAgent
+	journalMu     sync.RWMutex
 	rec           *metrics.Recorder
 	streamer      *logger.LogStreamer
+	captureMu     sync.Mutex
+	captureLocks  map[string]*sync.Mutex
 }
 
 func NewSender(store *storage.Store, dockerClient *docker.Client, cfg *config.Config) *Sender {
-	s := &Sender{store: store, docker: dockerClient}
+	s := &Sender{
+		store:        store,
+		docker:       dockerClient,
+		captureLocks: make(map[string]*sync.Mutex),
+	}
 	for _, entry := range cfg.Minecraft.AsyncCommands {
 		words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(entry), "/"))
 		if len(words) > 0 {
@@ -72,8 +81,28 @@ func (s *Sender) SetAgent(agent ConsoleAgent) {
 
 // Sets activity recorder and log streamer
 func (s *Sender) SetJournal(rec *metrics.Recorder, streamer *logger.LogStreamer) {
+	s.journalMu.Lock()
 	s.rec = rec
 	s.streamer = streamer
+	s.journalMu.Unlock()
+}
+
+func (s *Sender) getJournal() (*metrics.Recorder, *logger.LogStreamer) {
+	s.journalMu.RLock()
+	defer s.journalMu.RUnlock()
+	return s.rec, s.streamer
+}
+
+func (s *Sender) lockCapture(serverID string) func() {
+	s.captureMu.Lock()
+	mu, ok := s.captureLocks[serverID]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.captureLocks[serverID] = mu
+	}
+	s.captureMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // Sends one RCON command bounded by context deadline
@@ -160,17 +189,18 @@ func (s *Sender) Run(ctx context.Context, serverID, cmd string, silent bool) (st
 		return "", err
 	}
 
+	rec, streamer := s.getJournal()
 	commandTime := time.Now()
-	if !silent && s.streamer != nil {
-		s.streamer.AddCommandEntry(server.Id, cmd, commandTime)
+	if !silent && streamer != nil {
+		streamer.AddCommandEntry(server.Id, cmd, commandTime)
 	}
 
 	output, err := s.SendCommand(ctx, server.Id, cmd)
-	if err == nil {
-		s.rec.Record(ctx, server.Id, v1.ServerActionKind_SERVER_ACTION_KIND_COMMAND_RUN, metrics.Attrs{"command": cmd}, "ran command %q", cmd)
+	if err == nil && rec != nil {
+		rec.Record(ctx, server.Id, v1.ServerActionKind_SERVER_ACTION_KIND_COMMAND_RUN, metrics.Attrs{"command": cmd}, "ran command %q", cmd)
 	}
-	if !silent && s.streamer != nil && (output != "" || err != nil) {
-		s.streamer.AddCommandOutput(server.Id, output, err == nil, commandTime)
+	if !silent && streamer != nil && (output != "" || err != nil) {
+		streamer.AddCommandOutput(server.Id, output, err == nil, commandTime)
 	}
 	return output, err
 }
@@ -242,6 +272,17 @@ func (s *Sender) SendCommand(ctx context.Context, serverID string, command strin
 
 	agentAvailable := s.agent != nil && s.agent.Connected(serverID)
 
+	// Servers without legacy TCP RCON route commands directly to console stdin
+	if !adapter.For(server.ModLoader).SupportsRCON() {
+		if agentAvailable {
+			return s.sendViaAgent(ctx, serverID, command)
+		}
+		if err := s.docker.SendContainerStdin(ctx, server.ContainerId, command); err != nil {
+			return "", fmt.Errorf("console command failed (agent not connected): %w", err)
+		}
+		return "", nil
+	}
+
 	if agentAvailable {
 		if line, ok := s.asyncConsoleCommand(command); ok {
 			return s.sendViaAgent(ctx, serverID, line)
@@ -293,4 +334,62 @@ func (s *Sender) SendCommand(ctx context.Context, serverID string, command strin
 	}
 
 	return output, nil
+}
+
+// Sends a console command to a native server and silently captures matching stdout lines without showing them in the web console
+func (s *Sender) CaptureConsoleCommand(ctx context.Context, serverID, command string, match func(line string) (consume bool, done bool)) (string, error) {
+	if err := validateCommand(command); err != nil {
+		return "", err
+	}
+	_, streamer := s.getJournal()
+	if streamer == nil {
+		return "", errors.New("log streamer is not configured")
+	}
+
+	defer s.lockCapture(serverID)()
+
+	server, err := s.runningServer(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+
+	if err := streamer.StartStreaming(server.Id, server.ContainerId); err != nil {
+		return "", fmt.Errorf("failed to start log stream: %w", err)
+	}
+
+	ch, cancelCapture := streamer.RegisterCapture(server.Id, match)
+	defer cancelCapture()
+
+	if _, err := s.SendCommand(ctx, server.Id, command); err != nil {
+		return "", err
+	}
+
+	const (
+		initialWait = 1500 * time.Millisecond
+		idleWait    = 350 * time.Millisecond
+	)
+	timer := time.NewTimer(initialWait)
+	defer timer.Stop()
+
+	var lines []string
+	for {
+		select {
+		case <-ctx.Done():
+			return strings.Join(lines, "\n"), ctx.Err()
+		case line, ok := <-ch:
+			if !ok {
+				return strings.Join(lines, "\n"), nil
+			}
+			lines = append(lines, line)
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(idleWait)
+		case <-timer.C:
+			return strings.Join(lines, "\n"), nil
+		}
+	}
 }

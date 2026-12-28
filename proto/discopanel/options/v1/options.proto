@@ -80,6 +80,9 @@ message LoaderMeta {
   repeated string facets = 6; // Indexer loader names that source jars
   repeated string markers = 7; // Data-dir paths proving the platform installed
   PackSource pack_source = 8; // Set on loaders that install packs
+  bool native_runtime = 9; // True when loader runs a native binary without Java
+  repeated string mod_extensions = 10; // Accepted mod or plugin file extensions, defaults to [".jar"]
+  bool experimental = 11; // True when loader integration or upstream server is experimental
 }
 
 // Permission domains guarding the API

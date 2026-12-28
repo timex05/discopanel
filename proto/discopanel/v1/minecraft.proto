@@ -31,8 +31,11 @@ message MinecraftVersion {
   string url = 4;
 }
 
-// Empty versions request
-message GetMinecraftVersionsRequest {}
+// Versions query request
+message GetMinecraftVersionsRequest {
+  // Optional loader filter for loaders with their own release catalog
+  ModLoader mod_loader = 1;
+}
 
 // All available versions
 message GetMinecraftVersionsResponse {
@@ -53,6 +56,12 @@ message ModLoaderInfo {
   ModLoader loader = 8;
   // Directory jars install into, mods or plugins, empty when none
   string mods_directory = 9;
+  // True when this loader runs a native binary without Java
+  bool native_runtime = 10;
+  // Accepted mod or plugin file extensions (e.g. ".jar", ".wasm")
+  repeated string mod_extensions = 11;
+  // True when loader integration or upstream server is experimental
+  bool experimental = 12;
 }
 
 // Empty loaders request
@@ -69,6 +78,8 @@ message DockerImage {
   string display_name = 2;
   string description = 3;
   bool recommended = 4;
+  // True when this image provides a non-Java native Linux runtime
+  bool native = 5;
 }
 
 // Empty images request

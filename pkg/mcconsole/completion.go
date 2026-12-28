@@ -80,6 +80,8 @@ const (
 	HelpSyntaxVanilla
 	// Paginated Bukkit help printed by Paper forks
 	HelpSyntaxBukkit
+	// Paginated Pumpkin help with inline Usage lines
+	HelpSyntaxPumpkin
 )
 
 // Minimum Minecraft version with Brigadier help output
@@ -98,6 +100,8 @@ func HelpSyntaxFor(loader v1.ModLoader) HelpSyntax {
 		v1.ModLoader_MOD_LOADER_PURPUR,
 		v1.ModLoader_MOD_LOADER_FOLIA:
 		return HelpSyntaxBukkit
+	case v1.ModLoader_MOD_LOADER_PUMPKIN:
+		return HelpSyntaxPumpkin
 	default:
 		return HelpSyntaxUnknown
 	}
@@ -110,6 +114,8 @@ func NewCompletionEngine(loader v1.ModLoader, commands CommandProvider, players 
 		return NewVanillaEngine(commands, players), nil
 	case HelpSyntaxBukkit:
 		return NewPaperEngine(commands), nil
+	case HelpSyntaxPumpkin:
+		return NewPumpkinEngine(commands, players), nil
 	default:
 		return nil, fmt.Errorf("unsupported mod loader: %v", loader)
 	}

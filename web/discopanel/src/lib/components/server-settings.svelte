@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '$lib/components/ui/badge';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { Select, SelectContent, SelectItem, SelectTrigger } from '$lib/components/ui/select';
@@ -77,6 +78,8 @@
 	let uploadedFavicon = $state('');
 
 	let minecraftVersions = $state<GetMinecraftVersionsResponse | null>(null);
+	let loaderVersionsCache = $state<Record<number, GetMinecraftVersionsResponse>>({});
+	let loadingLoaderVersions = $state(false);
 	let modLoaders = $state<ModLoaderInfo[]>([]);
 	let dockerImages = $state<GetDockerImagesResponse | null>(null);
 
@@ -309,9 +312,51 @@
 	let selectableLoaders = $derived(
 		modLoaders.filter((l) => l.provisionable || l.loader === server.modLoader)
 	);
-	let loaderDisplay = $derived(
-		modLoaders.find((l) => l.loader === formData.modLoader)?.displayName || 'Select a mod loader'
+	let selectedLoaderInfo = $derived(modLoaders.find((l) => l.loader === formData.modLoader));
+	let isNativeLoader = $derived(!!selectedLoaderInfo?.nativeRuntime);
+	let activeVersions = $derived(
+		isNativeLoader ? (loaderVersionsCache[formData.modLoader] ?? null) : minecraftVersions
 	);
+	let matchingDockerImages = $derived(
+		getUniqueDockerImages(dockerImages?.images || []).filter((img) => img.native === isNativeLoader)
+	);
+	let loaderDisplay = $derived(selectedLoaderInfo?.displayName || 'Select a mod loader');
+
+	async function ensureLoaderVersions(loader: number) {
+		if (loaderVersionsCache[loader]) return loaderVersionsCache[loader];
+		loadingLoaderVersions = true;
+		try {
+			const resp = await rpcClient.minecraft.getMinecraftVersions({ modLoader: loader });
+			loaderVersionsCache = { ...loaderVersionsCache, [loader]: resp };
+			return resp;
+		} catch {
+			notify.error('Failed to load loader versions');
+			return null;
+		} finally {
+			loadingLoaderVersions = false;
+		}
+	}
+
+	async function handleLoaderSelect(value: string) {
+		const picked = selectableLoaders.find((l) => l.name === value);
+		if (!picked) return;
+		const wasNative = isNativeLoader;
+		const nextNative = !!picked.nativeRuntime;
+		formData.modLoader = picked.loader;
+		if (wasNative !== nextNative) {
+			formData.dockerImage = '';
+		}
+		if (nextNative) {
+			const resp = await ensureLoaderVersions(picked.loader);
+			if (resp && !resp.versions.some((v) => v.id === formData.mcVersion)) {
+				formData.mcVersion = resp.latest || resp.versions[0]?.id || '';
+			}
+		} else if (wasNative && minecraftVersions) {
+			if (!minecraftVersions.versions.some((v) => v.id === formData.mcVersion)) {
+				formData.mcVersion = minecraftVersions.latest || minecraftVersions.versions[0]?.id || '';
+			}
+		}
+	}
 
 	// Reset form on server switch or rebase on refresh
 	let previousServerId = $state(server.id);
@@ -351,6 +396,10 @@
 			minecraftVersions = versions;
 			modLoaders = loaders;
 			dockerImages = images;
+			const currentLoaderInfo = loaders.find((l) => l.loader === formData.modLoader);
+			if (currentLoaderInfo?.nativeRuntime) {
+				await ensureLoaderVersions(currentLoaderInfo.loader);
+			}
 			// Exclude this server's ports for early conflict hints
 			const ownExtra = new Set((server.additionalPorts ?? []).map((p) => p.hostPort));
 			usedPorts = Object.fromEntries(
@@ -635,10 +684,17 @@
 					class="grid gap-x-4 gap-y-4 rounded-xl border bg-card p-4 sm:grid-cols-2 xl:grid-cols-3"
 				>
 					<div id="panel-mcVersion" class={ring('panel-mcVersion')}>
-						{@render fieldLabel('mcVersion', 'mc_version', 'Minecraft version', !stopped)}
+						{@render fieldLabel(
+							'mcVersion',
+							'mc_version',
+							isNativeLoader
+								? `${selectedLoaderInfo?.displayName || 'Server'} version`
+								: 'Minecraft version',
+							!stopped
+						)}
 						<Select
 							type="single"
-							disabled={loadingOptions || !stopped}
+							disabled={loadingOptions || loadingLoaderVersions || !stopped}
 							value={formData.mcVersion}
 							onValueChange={(value: string | undefined) => (formData.mcVersion = value || '')}
 						>
@@ -646,8 +702,8 @@
 								<span class="truncate">{formData.mcVersion || 'Select a version'}</span>
 							</SelectTrigger>
 							<SelectContent>
-								{#if minecraftVersions}
-									{#each minecraftVersions.versions as version (version.id)}
+								{#if activeVersions}
+									{#each activeVersions.versions as version (version.id)}
 										<SelectItem value={version.id}>{version.id}</SelectItem>
 									{/each}
 								{/if}
@@ -661,20 +717,37 @@
 							type="single"
 							disabled={loadingOptions || !stopped}
 							value={selectableLoaders.find((l) => l.loader === formData.modLoader)?.name ?? ''}
-							onValueChange={(value: string) => {
-								const picked = selectableLoaders.find((l) => l.name === value);
-								if (picked) formData.modLoader = picked.loader;
-							}}
+							onValueChange={handleLoaderSelect}
 						>
 							<SelectTrigger id="mod_loader" class="h-9 w-full">
-								<span class="truncate">{loaderDisplay}</span>
+								<span class="flex min-w-0 items-center gap-2">
+									<span class="truncate">{loaderDisplay}</span>
+									{#if selectedLoaderInfo?.experimental}
+										<Badge
+											variant="outline"
+											class="shrink-0 border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+										>
+											Experimental
+										</Badge>
+									{/if}
+								</span>
 							</SelectTrigger>
 							<SelectContent>
-								{#if formData.mcVersion}
-									{#each selectableLoaders as loader (loader.name)}
-										<SelectItem value={loader.name}>{loader.displayName}</SelectItem>
-									{/each}
-								{/if}
+								{#each selectableLoaders as loader (loader.name)}
+									<SelectItem value={loader.name}>
+										<span class="flex items-center gap-2">
+											<span>{loader.displayName}</span>
+											{#if loader.experimental}
+												<Badge
+													variant="outline"
+													class="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+												>
+													Experimental
+												</Badge>
+											{/if}
+										</span>
+									</SelectItem>
+								{/each}
 							</SelectContent>
 						</Select>
 					</div>
@@ -701,6 +774,7 @@
 							{occupiedMb}
 							disabled={saving}
 							dirty={fieldDirty('memory') || fieldDirty('memoryMin') || fieldDirty('memoryMax')}
+							nativeRuntime={isNativeLoader}
 						/>
 					</div>
 				</div>
@@ -768,7 +842,12 @@
 						id="panel-dockerImage"
 						class="rounded-xl border bg-card p-4 {ring('panel-dockerImage')}"
 					>
-						{@render fieldLabel('dockerImage', 'docker_image', 'Java image', !stopped)}
+						{@render fieldLabel(
+							'dockerImage',
+							'docker_image',
+							isNativeLoader ? 'Native image' : 'Java image',
+							!stopped
+						)}
 						<Select
 							type="single"
 							disabled={loadingOptions || !stopped}
@@ -776,18 +855,22 @@
 							onValueChange={(value: string | undefined) => (formData.dockerImage = value || '')}
 						>
 							<SelectTrigger id="docker_image" class="h-9 w-full">
-								<span class="truncate">{formData.dockerImage || 'Select an image'}</span>
+								<span class="truncate">{formData.dockerImage || 'Auto-select'}</span>
 							</SelectTrigger>
 							<SelectContent>
-								{#each getUniqueDockerImages(dockerImages?.images || []) as image (image.tag)}
+								{#each matchingDockerImages as image (image.tag)}
 									<SelectItem value={image.tag}>{image.displayName || image.tag}</SelectItem>
 								{/each}
 							</SelectContent>
 						</Select>
-						{#if server.javaVersion || server.runtimeDigest}
+						{#if isNativeLoader || server.javaVersion || server.runtimeDigest}
 							<p class="mt-1.5 font-mono text-[11px] text-muted-foreground/70">
-								{#if server.javaVersion}Java {server.javaVersion}{/if}
-								{#if server.javaVersion && server.runtimeDigest}·{/if}
+								{#if isNativeLoader}
+									Native Linux (no Java)
+								{:else if server.javaVersion}
+									Java {server.javaVersion}
+								{/if}
+								{#if (isNativeLoader || server.javaVersion) && server.runtimeDigest}·{/if}
 								{#if server.runtimeDigest}build {server.runtimeDigest
 										.split(':')
 										.pop()

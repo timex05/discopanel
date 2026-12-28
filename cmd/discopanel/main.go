@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	"github.com/discohaus/discopanel/internal/alias"
 	"github.com/discohaus/discopanel/internal/command"
 	storage "github.com/discohaus/discopanel/internal/db"
@@ -103,13 +104,14 @@ func main() {
 	ctx := context.Background()
 
 	dockerClient, err := docker.NewClient(cfg.Docker.Host, log, docker.ClientConfig{
-		APIVersion:   cfg.Docker.Version,
-		NetworkName:  cfg.Docker.NetworkName,
-		RuntimeImage: cfg.Docker.RuntimeImage,
-		DataDir:      cfg.Storage.DataDir,
-		DNS:          cfg.Docker.DNS,
-		Labels:       cfg.Docker.Labels,
-		LogDriver:    cfg.Docker.LogDriver,
+		APIVersion:         cfg.Docker.Version,
+		NetworkName:        cfg.Docker.NetworkName,
+		RuntimeImage:       cfg.Docker.RuntimeImage,
+		NativeRuntimeImage: cfg.Docker.NativeRuntimeImage,
+		DataDir:            cfg.Storage.DataDir,
+		DNS:                cfg.Docker.DNS,
+		Labels:             cfg.Docker.Labels,
+		LogDriver:          cfg.Docker.LogDriver,
 	})
 	if err != nil {
 		log.Fatal("Failed to initialize Docker client: %v", err)
@@ -209,6 +211,17 @@ func main() {
 	metricsCollector.SetRecorder(rec)
 	dockerClient.SetHealthChecker(metricsCollector)
 	metricsCollector.SetProxyTrafficSource(proxyManager.GetRouteStats)
+	metricsCollector.SetNativeTPSProbe(func(ctx context.Context, server *v1.Server) (float64, float64, bool) {
+		probe := adapter.For(server.ModLoader).TPSProbe()
+		if probe == nil {
+			return 0, 0, false
+		}
+		out, err := sender.CaptureConsoleCommand(ctx, server.Id, probe.Command, probe.NewMatcher())
+		if err != nil || out == "" {
+			return 0, 0, false
+		}
+		return probe.Parse(out)
+	})
 
 	// Receives agent telemetry and sends console commands
 	agentHub := metrics.NewHub(metricsCollector, eventBus, rec, log)

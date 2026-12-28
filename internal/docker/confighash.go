@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	"github.com/discohaus/discopanel/internal/alias"
 	models "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/pkg/config"
@@ -31,8 +32,8 @@ func (c *Client) DesiredConfigHash(server *v1.Server, serverConfig *v1.ServerPro
 		}
 	}
 
-	// V3 includes extra port proxy flags
-	w("v3")
+	// V3 includes extra port proxy flags and native runtime flag
+	w("v3", strconv.FormatBool(adapter.For(server.ModLoader).IsNative()))
 	for _, e := range buildEnvFromConfig(serverConfig) {
 		w("env", e)
 	}

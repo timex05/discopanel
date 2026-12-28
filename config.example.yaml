@@ -33,6 +33,7 @@ docker:
   version: ""
   network_name: "discopanel-network"
   runtime_image: ""  # Default: ghcr.io/discohaus/discoruntime
+  native_runtime_image: ""  # Optional full image for native servers (default: <runtime_image>:native)
   agent_url: ""  # Panel URL for container telemetry, empty = auto-detect
   dns: ""  # Custom DNS server for containers (empty = docker default)
   sync_interval: 5  # Seconds between docker state sync

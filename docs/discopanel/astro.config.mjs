@@ -36,6 +36,7 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						{ label: 'Server Software', slug: 'guides/server-software' },
+						{ label: 'Pumpkin MC', slug: 'guides/pumpkin' },
 						{ label: 'Modpacks', slug: 'guides/modpacks' },
 						{ label: 'Server Performance', slug: 'guides/performance' },
 						{ label: 'Auto-Pause & Auto-Stop', slug: 'guides/autopause' },

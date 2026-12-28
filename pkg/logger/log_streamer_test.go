@@ -177,3 +177,49 @@ func TestResumeAfterRestartSkipsDeliveredLines(t *testing.T) {
 		t.Fatalf("buffer holds %d lines after reattach, want 2", n)
 	}
 }
+
+func TestRegisterCaptureSuppressesMatchedLines(t *testing.T) {
+	source := newFakeLogSource(fakeLine{at: time.Now().Add(-time.Minute), text: "22:00:00  INFO booted"})
+	ls := newLogStreamer(source, New(), 100)
+	live := ls.Subscribe("srv")
+	defer ls.Unsubscribe("srv", live)
+	if err := ls.StartStreaming("srv", "container"); err != nil {
+		t.Fatal(err)
+	}
+
+	captured, cancel := ls.RegisterCapture("srv", func(line string) (bool, bool) {
+		if strings.HasPrefix(line, "TPS: ") {
+			return true, true
+		}
+		return false, false
+	})
+	defer cancel()
+
+	source.add("TPS: 20.0 MSPT: 0.74ms")
+	source.add("22:00:05  INFO Steve joined the game")
+
+	select {
+	case line := <-captured:
+		if line != "TPS: 20.0 MSPT: 0.74ms" {
+			t.Fatalf("captured = %q, want TPS line", line)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("captured TPS line never arrived")
+	}
+
+	select {
+	case entry := <-live:
+		if entry.Message != "22:00:05  INFO Steve joined the game" {
+			t.Fatalf("live subscriber received %q, expected only non-captured line", entry.Message)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("normal live line never arrived")
+	}
+
+	// Ensure TPS line never entered the visible log buffer
+	for _, entry := range ls.GetLogs("srv", 500) {
+		if strings.Contains(entry.Message, "TPS:") {
+			t.Fatalf("suppressed TPS line leaked into console buffer: %q", entry.Message)
+		}
+	}
+}

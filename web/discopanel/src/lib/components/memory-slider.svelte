@@ -12,6 +12,7 @@
 		disabled?: boolean;
 		label?: string;
 		dirty?: boolean;
+		nativeRuntime?: boolean;
 	}
 
 	let {
@@ -22,10 +23,11 @@
 		occupiedMb = 0,
 		disabled = false,
 		label = 'Memory',
-		dirty = false
+		dirty = false,
+		nativeRuntime = false
 	}: Props = $props();
 
-	const MIN_CONTAINER = 1024;
+	let minContainer = $derived(nativeRuntime ? 256 : 1024);
 	const HEAP_FLOOR = 512;
 	const STEP = 256;
 	const CHIP_W = 56;
@@ -65,10 +67,16 @@
 	let occupiedPct = $derived(Math.min((occupiedMb / rangeMax) * 100, 100));
 	let overCommitted = $derived(totalMb > 0 && occupiedMb + memory > totalMb);
 
-	// Sync heap when container memory changes externally
+	// Sync heap when container memory or runtime kind changes externally
 	$effect(() => {
 		const containerMb = memory;
+		const isNative = nativeRuntime;
 		untrack(() => {
+			if (isNative) {
+				if (memoryMin !== 0) memoryMin = 0;
+				if (memoryMax !== 0) memoryMax = 0;
+				return;
+			}
 			if (unlocked) {
 				if (memoryMax > containerMb) memoryMax = containerMb;
 				if (memoryMin > memoryMax) memoryMin = memoryMax;
@@ -106,7 +114,12 @@
 	}
 
 	function setContainer(mb: number) {
-		memory = Math.min(Math.max(snap(mb), MIN_CONTAINER), rangeMax);
+		memory = Math.min(Math.max(snap(mb), minContainer), rangeMax);
+		if (nativeRuntime) {
+			memoryMin = 0;
+			memoryMax = 0;
+			return;
+		}
 		if (unlocked) {
 			// Clamp heap limits inside container memory
 			memoryMax = Math.min(memoryMax, memory);
@@ -244,9 +257,19 @@
 	<div class="touch-none select-none {disabled ? 'opacity-50' : ''}">
 		<div class="relative h-8" aria-hidden="true">
 			{#if trackWidth > 0}
-				{@render chip('min', memoryMin, chipX.min, 'Java min', !disabled && unlocked)}
-				{@render chip('max', memoryMax, chipX.max, 'Java max', !disabled && unlocked)}
-				{@render chip('container', memory, chipX.container, 'Server', !disabled)}
+				{#if !nativeRuntime}
+					{@render chip('min', memoryMin, chipX.min, 'Java min', !disabled && unlocked)}
+					{@render chip('max', memoryMax, chipX.max, 'Java max', !disabled && unlocked)}
+				{/if}
+				{@render chip(
+					'container',
+					memory,
+					nativeRuntime
+						? Math.min(Math.max(Math.min(memory / rangeMax, 1) * trackWidth, CHIP_W / 2), trackWidth - CHIP_W / 2)
+						: chipX.container,
+					'Server',
+					!disabled
+				)}
 			{/if}
 		</div>
 
@@ -266,62 +289,66 @@
 					></div>
 				{/if}
 				<div
-					class="absolute inset-y-0 left-0 rounded-full bg-primary/25"
+					class="absolute inset-y-0 left-0 rounded-full {nativeRuntime ? 'bg-primary/60' : 'bg-primary/25'}"
 					style="width: {pct(memory)}%"
 				></div>
-				<div
-					class="absolute inset-y-0 rounded-full bg-primary/60"
-					style="left: {pct(memoryMin)}%; width: {Math.max(pct(memoryMax) - pct(memoryMin), 0)}%"
-				></div>
+				{#if !nativeRuntime}
+					<div
+						class="absolute inset-y-0 rounded-full bg-primary/60"
+						style="left: {pct(memoryMin)}%; width: {Math.max(pct(memoryMax) - pct(memoryMin), 0)}%"
+					></div>
+				{/if}
 			</div>
 
-			<button
-				type="button"
-				role="slider"
-				aria-label="Initial Java memory (Xms)"
-				aria-valuemin={HEAP_FLOOR}
-				aria-valuemax={memoryMax}
-				aria-valuenow={memoryMin}
-				aria-valuetext={fmtGb(memoryMin)}
-				tabindex={unlocked && !disabled ? 0 : -1}
-				class="absolute top-1/2 size-3 -translate-1/2 rounded-full border shadow-sm ring-ring/50 transition-[box-shadow,opacity,background-color] focus-visible:ring-4 focus-visible:outline-hidden {unlocked
-					? 'border-primary bg-primary hover:ring-4'
-					: 'pointer-events-none border-primary/50 bg-background opacity-40'} {dragging === 'min'
-					? 'ring-4'
-					: ''}"
-				style="left: {pct(memoryMin)}%"
-				onpointerdown={startDrag('min')}
-				onkeydown={handleKeys('min')}
-				disabled={disabled || !unlocked}
-				title="Initial Java memory (Xms) {fmtGb(memoryMin)}"
-			></button>
+			{#if !nativeRuntime}
+				<button
+					type="button"
+					role="slider"
+					aria-label="Initial Java memory (Xms)"
+					aria-valuemin={HEAP_FLOOR}
+					aria-valuemax={memoryMax}
+					aria-valuenow={memoryMin}
+					aria-valuetext={fmtGb(memoryMin)}
+					tabindex={unlocked && !disabled ? 0 : -1}
+					class="absolute top-1/2 size-3 -translate-1/2 rounded-full border shadow-sm ring-ring/50 transition-[box-shadow,opacity,background-color] focus-visible:ring-4 focus-visible:outline-hidden {unlocked
+						? 'border-primary bg-primary hover:ring-4'
+						: 'pointer-events-none border-primary/50 bg-background opacity-40'} {dragging === 'min'
+						? 'ring-4'
+						: ''}"
+					style="left: {pct(memoryMin)}%"
+					onpointerdown={startDrag('min')}
+					onkeydown={handleKeys('min')}
+					disabled={disabled || !unlocked}
+					title="Initial Java memory (Xms) {fmtGb(memoryMin)}"
+				></button>
 
-			<button
-				type="button"
-				role="slider"
-				aria-label="Max Java memory (Xmx)"
-				aria-valuemin={HEAP_FLOOR}
-				aria-valuemax={memory}
-				aria-valuenow={memoryMax}
-				aria-valuetext={fmtGb(memoryMax)}
-				tabindex={unlocked && !disabled ? 0 : -1}
-				class="absolute top-1/2 size-3 -translate-1/2 rounded-full border shadow-sm ring-ring/50 transition-[box-shadow,opacity,background-color] focus-visible:ring-4 focus-visible:outline-hidden {unlocked
-					? 'border-primary bg-primary hover:ring-4'
-					: 'pointer-events-none border-primary/50 bg-background opacity-40'} {dragging === 'max'
-					? 'ring-4'
-					: ''}"
-				style="left: {pct(memoryMax)}%"
-				onpointerdown={startDrag('max')}
-				onkeydown={handleKeys('max')}
-				disabled={disabled || !unlocked}
-				title="Max Java memory (Xmx) {fmtGb(memoryMax)}"
-			></button>
+				<button
+					type="button"
+					role="slider"
+					aria-label="Max Java memory (Xmx)"
+					aria-valuemin={HEAP_FLOOR}
+					aria-valuemax={memory}
+					aria-valuenow={memoryMax}
+					aria-valuetext={fmtGb(memoryMax)}
+					tabindex={unlocked && !disabled ? 0 : -1}
+					class="absolute top-1/2 size-3 -translate-1/2 rounded-full border shadow-sm ring-ring/50 transition-[box-shadow,opacity,background-color] focus-visible:ring-4 focus-visible:outline-hidden {unlocked
+						? 'border-primary bg-primary hover:ring-4'
+						: 'pointer-events-none border-primary/50 bg-background opacity-40'} {dragging === 'max'
+						? 'ring-4'
+						: ''}"
+					style="left: {pct(memoryMax)}%"
+					onpointerdown={startDrag('max')}
+					onkeydown={handleKeys('max')}
+					disabled={disabled || !unlocked}
+					title="Max Java memory (Xmx) {fmtGb(memoryMax)}"
+				></button>
+			{/if}
 
 			<button
 				type="button"
 				role="slider"
 				aria-label="Server memory"
-				aria-valuemin={MIN_CONTAINER}
+				aria-valuemin={minContainer}
 				aria-valuemax={rangeMax}
 				aria-valuenow={memory}
 				aria-valuetext={fmtGb(memory)}
@@ -345,7 +372,7 @@
 			<span class="absolute top-1/2 right-0 -translate-y-1/2 text-[10px] text-muted-foreground/70">
 				{totalMb > 0 ? `${Math.round(rangeMax / 1024)} GB` : fmtGb(rangeMax)}
 			</span>
-			{#if trackWidth > 0}
+			{#if !nativeRuntime && trackWidth > 0}
 				<div
 					class="absolute top-1/2 {unlocked
 						? 'border-t border-dashed border-muted-foreground/30'
@@ -389,7 +416,7 @@
 		{/if}
 	{/if}
 
-	{#if unlocked}
+	{#if !nativeRuntime && unlocked}
 		<p class="text-[11px] text-status-busy">
 			Manual sizing can destabilize the server. Relink to restore automatic sizing.
 		</p>

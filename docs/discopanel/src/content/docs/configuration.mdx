@@ -60,7 +60,7 @@ Most installs only ever touch a few of these:
 | `auth` | Local accounts, registration, and [OIDC providers](/guides/oidc/keycloak/). |
 | `minecraft.global_config` | Defaults for new servers. Per-server overrides in Properties. |
 | `module` | [Module](/guides/modules/) port range and `doctor_enabled`. |
-| `docker` | Socket, container labels, `runtime_image` registry mirror, and `agent_url` telemetry address override. Agent address auto-detected by default. `log_driver` is empty by default, which means `local` on Docker and `json-file` on Podman (Podman has no `local` driver). |
+| `docker` | Socket, container labels, `runtime_image` registry mirror, `native_runtime_image` override for non-Java servers such as [Pumpkin](/guides/pumpkin/), and `agent_url` telemetry address override. Agent address auto-detected by default. `log_driver` is empty by default, which means `local` on Docker and `json-file` on Podman (Podman has no `local` driver). |
 | `diagnostics` | Startup checks and release check. |
 | `telemetry` | Hourly hub heartbeat. See [Hub](#hub). |
 | `support` | Support service origin. See [Hub](#hub). |

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/discohaus/discopanel/internal/adapter"
 	"github.com/discohaus/discopanel/internal/auth"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
@@ -267,13 +268,9 @@ func propertyValueByKey(config proto.Message, key string) string {
 	return value
 }
 
-// Loads server.properties from disk for unmanaged default display
+// Loads server config values from disk via the loader's adapter for unmanaged default display
 func serverFileProps(server *v1.Server) minecraft.PropertiesFile {
-	props, err := minecraft.LoadPropertiesFile(server.DataPath)
-	if err != nil {
-		return nil
-	}
-	return props
+	return adapter.For(server.ModLoader).ReadServerProperties(server.DataPath)
 }
 
 func buildPropertyCategories(config proto.Message, fileProps minecraft.PropertiesFile) ([]*v1.PropertyCategory, error) {

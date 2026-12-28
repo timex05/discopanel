@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,182 +15,56 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	_ "golang.org/x/image/webp"
 
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/netguard"
 	"github.com/discohaus/discopanel/pkg/files"
 	"github.com/discohaus/discopanel/pkg/hub"
-	"github.com/discohaus/discopanel/pkg/minecraft"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
-	"github.com/discohaus/discopanel/pkg/protometa"
 )
 
 // Writes panel-managed config files and installs configured Modrinth mods
 func (p *Provisioner) applyConfigFiles(ctx context.Context, server *v1.Server, cfg *v1.ServerProperties, mcVersion string, force bool) error {
+	serverAdapter := adapter.For(server.ModLoader)
+
+	// Install server icon first so adapters like Pumpkin can detect and reference server-icon.png
+	if err := p.writeServerIcon(ctx, server, cfg); err != nil {
+		p.progress(server, "warning: failed to install server icon: %v", err)
+	}
 	if err := p.writeServerProperties(server, cfg, mcVersion); err != nil {
 		return err
 	}
-	if err := p.writeEULA(server); err != nil {
-		return err
+	if serverAdapter.RequiresEULA() {
+		if err := p.writeEULA(server); err != nil {
+			return err
+		}
 	}
 	if err := p.writeLoaderConfig(server); err != nil {
 		return err
 	}
-	if err := p.writeServerIcon(ctx, server, cfg); err != nil {
-		p.progress(server, "warning: failed to install server icon: %v", err)
-	}
-	if err := p.writePlayerListFile(ctx, server, cfg, "ops.json", strVal(cfg.Ops), true, false); err != nil {
-		p.progress(server, "warning: failed to write ops.json: %v", err)
+	if err := p.writePlayerListFile(ctx, server, cfg, serverAdapter.OpsFilePath(), strVal(cfg.Ops), true, false); err != nil {
+		p.progress(server, "warning: failed to write %s: %v", serverAdapter.OpsFilePath(), err)
 	}
 	overwriteWhitelist := boolVal(cfg.OverrideWhitelist)
-	if err := p.writePlayerListFile(ctx, server, cfg, "whitelist.json", strVal(cfg.Whitelist), false, overwriteWhitelist); err != nil {
-		p.progress(server, "warning: failed to write whitelist.json: %v", err)
+	if err := p.writePlayerListFile(ctx, server, cfg, serverAdapter.WhitelistFilePath(), strVal(cfg.Whitelist), false, overwriteWhitelist); err != nil {
+		p.progress(server, "warning: failed to write %s: %v", serverAdapter.WhitelistFilePath(), err)
 	}
-	if err := p.installModrinthProjects(ctx, server, cfg, mcVersion, force); err != nil {
-		return err
+	if serverAdapter.SupportsModrinthAutoInstall() {
+		if err := p.installModrinthProjects(ctx, server, cfg, mcVersion, force); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// Merges annotated fields and custom pairs into server.properties
+// Writes the loader-managed server config file via the loader's adapter
 func (p *Provisioner) writeServerProperties(server *v1.Server, cfg *v1.ServerProperties, mcVersion string) error {
-	// Refuse escaping symlinks before reading or writing server properties
-	if _, err := files.ResolveUnder(server.DataPath, "server.properties"); err != nil {
-		return err
-	}
-	if _, err := files.ResolveUnder(server.DataPath, "server.properties.tmp"); err != nil {
-		return err
-	}
-	props := minecraft.PropertiesFile{}
-
-	m := cfg.ProtoReflect()
-	for _, pr := range protometa.Props(m.Descriptor()) {
-		if pr.Meta.Prop == "" {
-			continue
-		}
-		if value, set := protometa.ScalarString(m, pr.Field); set {
-			props[pr.Meta.Prop] = value
-		}
-	}
-
-	// Enable RCON by default for panel commands
-	if _, ok := props["enable-rcon"]; !ok {
-		props["enable-rcon"] = "true"
-	}
-	if _, ok := props["rcon.port"]; !ok {
-		props["rcon.port"] = "25575"
-	}
-	// Set server port to match container binding
-	props["server-port"] = strconv.Itoa(storage.InContainerPort(server))
-
-	// Enable transfer joins for proxied servers by default
-	if _, ok := props["accepts-transfers"]; !ok && len(server.ProxyHostnames) > 0 && server.ProxyListenerId != "" {
-		props["accepts-transfers"] = "true"
-	}
-
-	// Disable watchdog when autopause is enabled
-	if _, ok := props["max-tick-time"]; !ok && boolVal(cfg.EnableAutopause) {
-		props["max-tick-time"] = "-1"
-	}
-
-	// Configure loopback-only management server with persistent secret
-	agentEnabled := cfg == nil || cfg.EnableAgent == nil || *cfg.EnableAgent
-	if minecraft.SupportsManagementProtocol(mcVersion) {
-		if agentEnabled {
-			secret := ""
-			if existing, err := minecraft.LoadPropertiesFile(server.DataPath); err == nil {
-				secret = existing["management-server-secret"]
-			}
-			if secret == "" {
-				secret = generateManagementSecret()
-			}
-			props["management-server-enabled"] = "true"
-			props["management-server-host"] = "127.0.0.1"
-			props["management-server-port"] = strconv.Itoa(pickManagementPort(props))
-			props["management-server-tls-enabled"] = "false"
-			props["management-server-allowed-origins"] = "http://127.0.0.1"
-			props["management-server-secret"] = secret
-		} else {
-			// Explicitly disable management server when agent is off
-			props["management-server-enabled"] = "false"
-		}
-	}
-
-	// Apply custom raw server.properties overrides
-	for _, line := range strings.Split(strVal(cfg.CustomServerProperties), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if k, v, ok := strings.Cut(line, "="); ok {
-			// Prevent custom overrides from changing managed server-port
-			if k = strings.TrimSpace(k); k != "server-port" {
-				props[k] = strings.TrimSpace(v)
-			}
-		}
-	}
-
-	// Limbo parses several shared keys in its own formats
-	if server.ModLoader == v1.ModLoader_MOD_LOADER_LIMBO {
-		adaptLimboProperties(props, server.DataPath)
-	}
-
-	if boolVal(cfg.ServerPropertiesEscapeUnicode) {
-		for k, v := range props {
-			props[k] = escapeUnicodeProperties(v)
-		}
-	}
-
-	return minecraft.SavePropertiesFile(server.DataPath, props)
-}
-
-// Picks unused management port avoiding game and RCON ports
-func pickManagementPort(props minecraft.PropertiesFile) int {
-	taken := map[string]bool{
-		props["server-port"]: true,
-		props["rcon.port"]:   true,
-		props["query.port"]:  true,
-	}
-	for port := 25580; port <= 25589; port++ {
-		if !taken[strconv.Itoa(port)] {
-			return port
-		}
-	}
-	return 25590
-}
-
-// Allowed characters for Mojang management server secrets
-const managementSecretAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-
-// Generates the 40-character bearer secret for management server
-func generateManagementSecret() string {
-	raw := make([]byte, 40)
-	if _, err := rand.Read(raw); err != nil {
-		return ""
-	}
-	out := make([]byte, len(raw))
-	for i, b := range raw {
-		out[i] = managementSecretAlphabet[int(b)%len(managementSecretAlphabet)]
-	}
-	return string(out)
-}
-
-// Escapes non-ASCII runes as \uXXXX for legacy ISO-8859-1 readers
-func escapeUnicodeProperties(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r < 128 {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "\\u%04X", r)
-		}
-	}
-	return b.String()
+	return adapter.For(server.ModLoader).WriteServerConfig(server, cfg, storage.InContainerPort(server), mcVersion)
 }
 
 // Writes accepted eula.txt after Ensure verifies EULA acceptance

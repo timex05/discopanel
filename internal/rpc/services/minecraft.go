@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/internal/provisioner"
@@ -32,26 +33,9 @@ func NewMinecraftService(store *storage.Store, docker *docker.Client, log *logge
 	}
 }
 
-// Lists available Minecraft versions
+// Lists available Minecraft or loader-specific versions
 func (s *MinecraftService) GetMinecraftVersions(ctx context.Context, req *connect.Request[v1.GetMinecraftVersionsRequest]) (*connect.Response[v1.GetMinecraftVersionsResponse], error) {
-	allVersionIDs := minecraft.GetAllVersions()
-
-	versions := make([]*v1.MinecraftVersion, 0, len(allVersionIDs))
-	for _, versionID := range allVersionIDs {
-		versionInfo, err := minecraft.GetVersionInfo(versionID)
-		if err != nil {
-			continue // Skip versions missing metadata
-		}
-
-		versions = append(versions, &v1.MinecraftVersion{
-			Id:          versionInfo.ID,
-			Type:        versionInfo.Type,
-			ReleaseTime: versionInfo.ReleaseTime.Format("2006-01-02T15:04:05Z"),
-			Url:         versionInfo.URL,
-		})
-	}
-
-	latest, err := minecraft.GetLatestVersion()
+	versions, latest, err := adapter.For(req.Msg.GetModLoader()).ListVersions(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}

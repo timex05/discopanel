@@ -91,3 +91,35 @@ func TestAsyncCommandsDisabled(t *testing.T) {
 		t.Fatal("empty list should disable async routing")
 	}
 }
+
+func TestPumpkinRoutesCommandsThroughAgentWithoutRCON(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Database.Path = filepath.Join(t.TempDir(), "pumpkin-sender.db")
+	cfg.Database.AutoMigrate = true
+	store, err := db.NewSQLiteStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx := context.Background()
+	server := &v1.Server{
+		Id:          "pumpkin-1",
+		Name:        "pumpkin",
+		ModLoader:   v1.ModLoader_MOD_LOADER_PUMPKIN,
+		ContainerId: "container",
+		DataPath:    t.TempDir(),
+	}
+	if err := store.CreateServer(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+
+	// docker client is nil — if Pumpkin ever attempted RCON or ContainerIP, this would panic/fail
+	sender := NewSender(store, nil, &config.Config{})
+	agent := &recordingConsole{}
+	sender.SetAgent(agent)
+
+	output, err := sender.SendCommand(ctx, server.Id, "list")
+	if err != nil || output != "" || len(agent.lines) != 1 || agent.lines[0] != "list" {
+		t.Fatalf("output %q, error %v, console %q", output, err, agent.lines)
+	}
+}

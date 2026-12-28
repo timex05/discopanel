@@ -52,7 +52,9 @@
 
 	let loading = $state(false);
 	let loadingVersions = $state(true);
+	let loadingLoaderVersions = $state(false);
 	let minecraftVersions = $state<string[]>([]);
+	let loaderVersionsCache = $state<Record<number, { versions: string[]; latest: string }>>({});
 	let modLoaders = $state<ModLoaderInfo[]>([]);
 	let dockerImages = $state<DockerImage[]>([]);
 	let latestVersion = $state('');
@@ -364,7 +366,61 @@
 	let installableLoaders = $derived(modLoaders.filter((l) => l.provisionable));
 	let selectedLoaderInfo = $derived(modLoaders.find((l) => l.loader === formData.modLoader));
 	let selectedLoaderName = $derived(selectedLoaderInfo?.name ?? '');
+	let isNativeLoader = $derived(!!selectedLoaderInfo?.nativeRuntime);
+	let availableVersions = $derived(
+		isNativeLoader
+			? (loaderVersionsCache[formData.modLoader]?.versions ?? [])
+			: minecraftVersions
+	);
+	let activeLatestVersion = $derived(
+		isNativeLoader
+			? (loaderVersionsCache[formData.modLoader]?.latest ?? '')
+			: latestVersion
+	);
+	let matchingDockerImages = $derived(
+		getUniqueDockerImages(dockerImages).filter((img) => img.native === isNativeLoader)
+	);
 	let selectedListener = $derived(proxyListeners.find((l) => l.id === formData.proxyListenerId));
+
+	async function handleModLoaderChange(loaderName: string | undefined) {
+		const picked = installableLoaders.find((l) => l.name === loaderName);
+		const nextLoader = picked?.loader ?? ModLoader.VANILLA;
+		const wasNative = isNativeLoader;
+		const nextNative = !!picked?.nativeRuntime;
+		formData.modLoader = nextLoader;
+
+		if (wasNative !== nextNative) {
+			formData.dockerImage = '';
+		}
+
+		if (nextNative) {
+			let cached = loaderVersionsCache[nextLoader];
+			if (!cached) {
+				loadingLoaderVersions = true;
+				try {
+					const resp = await rpcClient.minecraft.getMinecraftVersions({ modLoader: nextLoader });
+					cached = {
+						versions: resp.versions.map((v) => v.id),
+						latest: resp.latest
+					};
+					loaderVersionsCache = { ...loaderVersionsCache, [nextLoader]: cached };
+				} catch (error) {
+					notify.error(`Failed to load ${picked?.displayName ?? 'loader'} versions`);
+					console.error(error);
+					cached = { versions: [], latest: '' };
+				} finally {
+					loadingLoaderVersions = false;
+				}
+			}
+			if (cached.latest) {
+				formData.mcVersion = cached.latest;
+			} else if (cached.versions.length > 0) {
+				formData.mcVersion = cached.versions[0];
+			}
+		} else if (wasNative && latestVersion) {
+			formData.mcVersion = latestVersion;
+		}
+	}
 
 	let addressPreview = $derived.by(() => {
 		if (proxyEnabled && useProxyMode) {
@@ -381,7 +437,9 @@
 	let canSubmit = $derived(
 		!loading &&
 			!loadingVersions &&
+			!loadingLoaderVersions &&
 			formData.name.trim().length > 0 &&
+			formData.mcVersion.trim().length > 0 &&
 			!portError &&
 			!hostnameMissing
 	);
@@ -741,8 +799,10 @@
 				contentClass="grid gap-4 sm:grid-cols-2"
 			>
 				<div class="space-y-2">
-					<Label for="mcVersion">Minecraft version</Label>
-					{#if loadingVersions}
+					<Label for="mcVersion">
+						{isNativeLoader ? `${selectedLoaderInfo?.displayName || 'Server'} version` : 'Minecraft version'}
+					</Label>
+					{#if loadingVersions || loadingLoaderVersions}
 						<div class="flex h-9 items-center">
 							<Loader2 class="size-4 animate-spin text-muted-foreground" />
 						</div>
@@ -756,14 +816,14 @@
 							<SelectTrigger id="mcVersion" class="w-full">
 								<span>
 									{formData.mcVersion || 'Select a version'}
-									{formData.mcVersion === latestVersion ? ' (latest)' : ''}
+									{formData.mcVersion && formData.mcVersion === activeLatestVersion ? ' (latest)' : ''}
 								</span>
 							</SelectTrigger>
 							<SelectContent>
-								{#each minecraftVersions as version (version)}
+								{#each availableVersions as version (version)}
 									<SelectItem value={version}>
 										{version}
-										{version === latestVersion ? '(latest)' : ''}
+										{version === activeLatestVersion ? '(latest)' : ''}
 									</SelectItem>
 								{/each}
 							</SelectContent>
@@ -776,19 +836,36 @@
 					<Select
 						type="single"
 						value={selectedLoaderName}
-						onValueChange={(v: string | undefined) => {
-							formData.modLoader =
-								installableLoaders.find((l) => l.name === v)?.loader ?? ModLoader.VANILLA;
-						}}
+						onValueChange={handleModLoaderChange}
 						disabled={loading || !!selectedModpack}
 					>
 						<SelectTrigger id="modLoader" class="w-full">
-							<span>{selectedLoaderInfo?.displayName || 'Select a mod loader'}</span>
+							<span class="flex items-center gap-2">
+								<span>{selectedLoaderInfo?.displayName || 'Select a mod loader'}</span>
+								{#if selectedLoaderInfo?.experimental}
+									<Badge
+										variant="outline"
+										class="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+									>
+										Experimental
+									</Badge>
+								{/if}
+							</span>
 						</SelectTrigger>
 						<SelectContent>
 							{#each installableLoaders as loader (loader.name)}
 								<SelectItem value={loader.name}>
-									{loader.displayName}
+									<span class="flex items-center gap-2">
+										<span>{loader.displayName}</span>
+										{#if loader.experimental}
+											<Badge
+												variant="outline"
+												class="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] leading-4 font-medium text-amber-600 dark:text-amber-400"
+											>
+												Experimental
+											</Badge>
+										{/if}
+									</span>
 								</SelectItem>
 							{/each}
 						</SelectContent>
@@ -835,6 +912,7 @@
 					totalMb={hostTotalMb}
 					{occupiedMb}
 					disabled={loading}
+					nativeRuntime={isNativeLoader}
 				/>
 			</SectionCard>
 
@@ -962,7 +1040,7 @@
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="">Auto-select (recommended)</SelectItem>
-									{#each getUniqueDockerImages(dockerImages) as image (image.tag)}
+									{#each matchingDockerImages as image (image.tag)}
 										<SelectItem value={image.tag}>
 											{getDockerImageDisplayName(image)}
 										</SelectItem>
@@ -1017,7 +1095,9 @@
 
 					<div class="flex flex-wrap gap-1.5">
 						{#if formData.mcVersion}
-							<Badge variant="secondary" class="text-xs">MC {formData.mcVersion}</Badge>
+							<Badge variant="secondary" class="text-xs">
+								{isNativeLoader ? formData.mcVersion : `MC ${formData.mcVersion}`}
+							</Badge>
 						{/if}
 						{#if selectedLoaderInfo}
 							<Badge variant="secondary" class="text-xs">{selectedLoaderInfo.displayName}</Badge>

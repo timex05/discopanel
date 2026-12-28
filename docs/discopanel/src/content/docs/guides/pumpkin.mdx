@@ -1,0 +1,138 @@
+---
+title: Pumpkin MC
+description: Running the experimental Rust-based Pumpkin Minecraft server in DiscoPanel without Java.
+---
+
+Pumpkin is an open-source Minecraft server written in Rust ([Pumpkin-MC/Pumpkin](https://github.com/Pumpkin-MC/Pumpkin)). DiscoPanel supports Pumpkin as an experimental native server loader with automatic downloads, `pumpkin.toml` configuration management, plugin uploads, console autocomplete, and TPS and MSPT metrics.
+
+:::caution[Experimental]
+Pumpkin itself is under active pre-1.0 development and does not yet implement every vanilla gameplay feature. DiscoPanel marks Pumpkin with an `Experimental` badge in the UI.
+:::
+
+## How Pumpkin differs from Java loaders
+
+Pumpkin ships as a standalone Linux binary instead of a `.jar` file. Because no JVM is involved, DiscoPanel handles Pumpkin differently in several areas:
+
+- **No Java runtime.** Pumpkin containers run a minimal non-Java image (`ghcr.io/discohaus/discoruntime:native`) instead of a JDK image.
+- **Container memory only.** Memory settings control the Docker container limit directly. JVM heap flags (`-Xms` and `-Xmx`) do not apply.
+- **No Mojang EULA gate.** Downloading official Pumpkin releases from GitHub does not require accepting the Mojang server EULA.
+- **No legacy RCON port.** Pumpkin does not expose a TCP RCON listener on port `25575`. DiscoPanel routes console commands and lifecycle command hooks directly to stdin.
+- **Native plugins.** Plugins live in `plugins/` as `.wasm`, `.so`, `.dll`, or `.dylib` files. `.jar` files are rejected.
+
+## Creating a Pumpkin server
+
+1. Open **Servers > Create a server** and choose **Pumpkin** as the mod loader.
+2. Pick a release from the **Pumpkin version** dropdown. DiscoPanel queries the official `Pumpkin-MC/Pumpkin` GitHub Releases API, caches the list for 1 hour, and filters to releases that publish Linux binaries.
+3. Set memory, port or proxy hostname, and click **Create server**.
+
+On first start, the provisioner detects the Docker daemon architecture (`amd64` or `arm64`) and downloads `pumpkin-X64-Linux` or `pumpkin-ARM64-Linux`. It verifies the SHA-256 digest against `checksums.sha256` when the release includes one, marks `/data/pumpkin` executable, and writes `.discopanel/launch.json` with `LAUNCH_KIND_BINARY`.
+
+## Native runtime image
+
+DiscoPanel launches Pumpkin inside `ghcr.io/discohaus/discoruntime:native` by default. The image is built from `docker/Dockerfile.discoruntime-native` on an Ubuntu 26.04 base matching the glibc version used by official Pumpkin Linux binaries, with `cmd/discoruntime-native` as PID 1.
+
+`discoruntime-native` handles:
+
+- Reading `.discopanel/launch.json` and launching `/data/pumpkin` under the configured `UID` and `GID`.
+- Forwarding container stdin to Pumpkin and performing graceful shutdown on `SIGTERM` or `SIGINT`.
+- Connecting to DiscoPanel's agent stream (when reachable) to report server readiness, player joins and leaves, process CPU and RSS, and periodic TPS and MSPT samples.
+
+### Building locally or using a custom image
+
+Build the native runtime image locally from the repository root:
+
+```bash
+make image-native-runtime
+```
+
+To point DiscoPanel at a custom registry or tag for native servers, set `docker.native_runtime_image` in `config.yaml`:
+
+```yaml
+docker:
+  native_runtime_image: "ghcr.io/your-org/discoruntime:native"
+```
+
+Or use the environment variable:
+
+```bash
+DISCOPANEL_DOCKER_NATIVE_RUNTIME_IMAGE="ghcr.io/your-org/discoruntime:native"
+```
+
+You can also override the image per server under **Settings > Container**.
+
+## Configuration and files
+
+Instead of `server.properties`, Pumpkin reads `pumpkin.toml`. On every server start, DiscoPanel reads any existing `pumpkin.toml` and merges panel-managed settings into it. Custom Pumpkin sections edited in the **Files** tab, such as `[networking.bedrock]`, `[world]`, `[chat]`, `[fun]`, `[plugins]`, and `[telemetry]`, remain untouched.
+
+Unset fields in the **Properties** tab read their live defaults directly from `pumpkin.toml`.
+
+### Mapped properties
+
+| DiscoPanel setting | `pumpkin.toml` key | Notes |
+|---|---|---|
+| Port | `[networking.java].address` | Bound to `0.0.0.0:<container-port>` with `enabled = true`. |
+| Max players (Settings tab) | `[networking.java].max_players` | Managed on the server record. |
+| MOTD | `[networking.java].motd` | Shown in server list pings. |
+| Online mode | `[networking.java].online_mode` | Forces `[networking.java].encryption = true` when enabled, as required by Pumpkin. |
+| View / simulation distance | `[networking.java].view_distance`, `simulation_distance` | Clamped to `2..64`. |
+| Network compression threshold | `[networking.java.compression]` | Values below `0` set `enabled = false`. |
+| Prevent proxy connections | `[networking.java.authentication].prevent_proxy_connections` | Boolean flag. |
+| Level name, seed, allow nether | `default_level_name`, `seed`, `allow_nether` | Applied on startup. |
+| Difficulty, gamemode, force gamemode, hardcore | `default_difficulty`, `default_gamemode`, `force_gamemode`, `hardcore` | `default_difficulty` applies to new worlds; existing worlds keep the difficulty saved in `world/level.dat` until changed with `/difficulty`. |
+| Whitelist & enforce whitelist | `white_list`, `enforce_whitelist` | Player entries are written to `data/whitelist.json`. |
+| Ops & op permission level | `op_permission_level` | Operator entries are written to `data/ops.json`. |
+| Allow flight, spawn protection, accepts transfers | `allow_flight`, `spawn_protection`, `accepts_transfers` | `accepts_transfers` defaults to `true` when proxy routing is active. |
+| Log IPs | `scrub_ips` | Inverted (`logIps = false` sets `scrub_ips = true`). |
+| PvP | `[pvp].enabled` | Boolean flag. |
+| Query & query port | `[networking.query].enabled`, `address` | Bound to `0.0.0.0:<query-port>`. |
+| Management server & heartbeat | `[networking.management]` | Maps `enabled`, `address`, `secret`, `allowed_origins`, and `status_heartbeat_interval`. |
+| Resource pack | `[resource_pack.java]` | Maps `url`, `sha1`, `prompt_message`, and `force`. |
+| Bug report link | `[server_links].bug_report` | Sets `[server_links].enabled = true` when configured. |
+| Broadcast console to ops | `[commands].broadcast_console_to_ops` | `use_console = true` and `use_tty = false` are always set for container stdin. |
+
+### Player lists, icon, and logs
+
+- **Ops and whitelist.** DiscoPanel writes `data/ops.json` and `data/whitelist.json` from the `Ops` and `Whitelist` property fields, matching Pumpkin's `data/` directory layout.
+- **Server icon.** Uploading an icon in DiscoPanel writes `server-icon.png` and enables `use_favicon = true` in `pumpkin.toml`.
+- **Logs.** Pumpkin writes `logs/latest.log`, so log viewing and one-click uploads to `mclo.gs` work without changes.
+
+### Bedrock support
+
+Pumpkin includes a built-in Bedrock listener configured under `[networking.bedrock]` in `pumpkin.toml` (default port `19132/udp`). If you want Bedrock clients to connect directly, add a UDP port mapping for `19132` under **Settings > Network > Additional ports**.
+
+## Plugins
+
+Upload Pumpkin plugins in the **Plugins** tab (`plugins/` directory):
+
+- Accepted file extensions: `.wasm`, `.so`, `.dll`, `.dylib`.
+- Disabling a plugin moves it to `plugins_disabled/` so Pumpkin ignores it on startup.
+- Re-enabling moves it back to `plugins/`.
+
+WebAssembly (`.wasm`) is Pumpkin's cross-language plugin format. Native dynamic libraries (`.so`, `.dll`, `.dylib`) must match the exact Pumpkin build and CPU architecture.
+
+## Console, autocomplete, and TPS
+
+### Console commands and lifecycle hooks
+
+Because Pumpkin has no TCP RCON server, DiscoPanel sends console commands through the `discoruntime-native` agent stream when connected, or falls back to Docker container stdin. Server lifecycle command hooks (`rcon_cmds_startup`, `rcon_cmds_on_connect`, `rcon_cmds_first_connect`, `rcon_cmds_on_disconnect`, `rcon_cmds_last_disconnect`) use the same stdin path and run even when `enable_rcon` is disabled.
+
+### Command completions
+
+When you start typing in the console, DiscoPanel queries Pumpkin's paginated `/help` output (`Help - Page 1/N` through `N/N`). It caches the parsed command list for the rest of the server run until the server stops or restarts.
+
+The completion engine parses Pumpkin's `Usage:` patterns:
+
+- Required choices such as `(revoke|grant)`
+- Optional choices such as `[[ips]|[players]]`
+- Arguments and optional arguments such as `<gamemode>`, `<target>`, and `[<targets>]` (with online player names and target selectors like `@a` and `@p`)
+
+Background `/help` queries are intercepted silently before they reach the console buffer or WebSocket stream, so they do not clutter the console. Manually typing `help` still prints normally.
+
+### TPS and MSPT metrics
+
+DiscoPanel reads live TPS and MSPT values from Pumpkin's `/tps` command (`TPS: 20.0 MSPT: 0.74ms`) every 10 seconds:
+
+- When the `discoruntime-native` agent is connected, the runtime probes `/tps`, reports `TickSample` telemetry over the agent stream, and drops the probe line before writing to container stdout.
+- When the agent cannot reach the panel, DiscoPanel's metrics collector runs the same `/tps` probe through silent log capture so TPS and MSPT still appear on the dashboard, server list, overview card, and metrics charts without printing `TPS:` lines to the console.
+
+JVM-only telemetry (heap usage, GC pauses, thread and class counts) does not apply to Pumpkin servers.

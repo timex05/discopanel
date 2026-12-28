@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/internal/metrics"
@@ -100,12 +101,14 @@ func modFromFile(serverID, dir, name string, enabled bool, info os.FileInfo) *v1
 		FileSize:    info.Size(),
 		UploadedAt:  timestamppb.New(info.ModTime()),
 	}
-	if meta, err := minecraft.ReadModJar(filepath.Join(dir, name)); err == nil {
-		for i := range meta.Mods {
-			if meta.Mods[i].Declared {
-				mod.ModId = meta.Mods[i].ID
-				mod.Version = meta.Mods[i].Version
-				break
+	if strings.EqualFold(filepath.Ext(name), ".jar") {
+		if meta, err := minecraft.ReadModJar(filepath.Join(dir, name)); err == nil {
+			for i := range meta.Mods {
+				if meta.Mods[i].Declared {
+					mod.ModId = meta.Mods[i].ID
+					mod.Version = meta.Mods[i].Version
+					break
+				}
 			}
 		}
 	}
@@ -183,7 +186,9 @@ func (s *ModService) ListMods(ctx context.Context, req *connect.Request[v1.ListM
 			mods = append(mods, m)
 		}
 	}
-	s.applyCFNames(ctx, msg.ServerId, modsDir, mods)
+	if adapter.For(server.ModLoader).SupportsCurseForgeModLookup() {
+		s.applyCFNames(ctx, msg.ServerId, modsDir, mods)
+	}
 
 	return connect.NewResponse(&v1.ListModsResponse{
 		Mods: mods,
@@ -527,6 +532,10 @@ func (s *ModService) UpdateMod(ctx context.Context, req *connect.Request[v1.Upda
 	toggled := msg.Enabled != nil && *msg.Enabled != currentlyEnabled
 	if toggled {
 		if *msg.Enabled {
+			if err := os.MkdirAll(modsDir, 0755); err != nil {
+				s.log.Error("Failed to create mods dir: %v", err)
+				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to enable mod"))
+			}
 			oldPath := filepath.Join(disabledDir, modFileName)
 			newPath := filepath.Join(modsDir, modFileName)
 			if err := os.Rename(oldPath, newPath); err != nil {

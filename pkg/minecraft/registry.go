@@ -35,6 +35,10 @@ var (
 func init() {
 	for _, l := range protometa.Values[v1.ModLoader]() {
 		meta := protometa.Loader(l)
+		exts := slices.Clone(meta.ModExtensions)
+		if len(exts) == 0 && meta.ModsDirectory != "" {
+			exts = []string{".jar"}
+		}
 		registry = append(registry, LoaderInfo{
 			Info: &v1.ModLoaderInfo{
 				Loader:          l,
@@ -45,6 +49,9 @@ func init() {
 				ModsDirectory:   meta.ModsDirectory,
 				SupportsMods:    meta.ModsDirectory != "",
 				SupportsPlugins: meta.ModsDirectory == "plugins",
+				NativeRuntime:   meta.NativeRuntime,
+				ModExtensions:   exts,
+				Experimental:    meta.Experimental,
 			},
 			LoaderMeta: meta,
 		})
@@ -144,12 +151,35 @@ func GetModsPath(serverDataPath string, loader v1.ModLoader) string {
 	return filepath.Join(serverDataPath, dir)
 }
 
-// Reports whether a filename is a valid mod jar
+// Reports whether a loader runs a native binary without Java
+func IsNativeLoader(loader v1.ModLoader) bool {
+	if row, ok := loaderIndex[loader]; ok {
+		return row.NativeRuntime
+	}
+	return false
+}
+
+// Returns accepted mod or plugin file extensions for a loader
+func ModExtensionsFor(loader v1.ModLoader) []string {
+	if row, ok := loaderIndex[loader]; ok {
+		return slices.Clone(row.Info.ModExtensions)
+	}
+	return nil
+}
+
+// Reports whether a filename is a valid mod or plugin file for the loader
 func IsValidModFile(filename string, loader v1.ModLoader) bool {
-	if LoaderFor(loader).ModsDirectory == "" {
+	exts := ModExtensionsFor(loader)
+	if len(exts) == 0 {
 		return false
 	}
-	return strings.EqualFold(filepath.Ext(filename), ".jar")
+	ext := filepath.Ext(filename)
+	for _, allowed := range exts {
+		if strings.EqualFold(ext, allowed) {
+			return true
+		}
+	}
+	return false
 }
 
 // Minimum fuzzy match score for modpack loader detection

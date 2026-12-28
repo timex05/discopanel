@@ -76,6 +76,11 @@ build: build-frontend
 	@echo "Building backend with embedded frontend..."
 	go build -o $(DISCOPANEL_BIN) cmd/discopanel/main.go
 
+# Build native non-Java runtime image for Pumpkin and other native servers
+image-native-runtime:
+	@echo "Building native discoruntime image..."
+	docker build -f docker/Dockerfile.discoruntime-native -t ghcr.io/discohaus/discoruntime:native .
+
 # Build and push Docker image to :dev tag
 image:
 	@echo "Building and pushing Docker image..."

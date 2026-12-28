@@ -157,7 +157,7 @@
 		<div>
 			<div class="mb-1.5 flex items-baseline justify-between">
 				<span class="text-xs font-medium text-muted-foreground">TPS</span>
-				{#if server.agentConnected && server.tps > 0}
+				{#if server.tps > 0}
 					<span class="tabular font-mono text-xs font-semibold {TONE_TEXT[tpsTone(server.tps)]}">
 						{server.tps.toFixed(1)}
 						{#if server.mspt > 0}
@@ -171,7 +171,7 @@
 				{/if}
 			</div>
 			<div class="h-2 overflow-hidden rounded-full bg-muted">
-				{#if server.agentConnected && server.tps > 0}
+				{#if server.tps > 0}
 					<div
 						class="h-full rounded-full transition-all duration-500 {TONE_BG[tpsTone(server.tps)]}"
 						style="width: {Math.min((server.tps / 20) * 100, 100)}%"

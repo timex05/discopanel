@@ -18,6 +18,7 @@ When you create a server you choose the software it runs. For most types, DiscoP
 - **SpongeVanilla and SpongeForge** - the Sponge plugin platform
 - **Limbo and NanoLimbo** - tiny holding servers for queues and lobbies
 - **Glowstone** - an open-source server written from scratch
+- **Pumpkin (Experimental)** - native Rust Minecraft server with no JVM, downloaded from official GitHub releases. See [Pumpkin MC](/guides/pumpkin/).
 
 DiscoPanel picks the recommended build for your Minecraft version, or the latest stable one if there's no recommendation. If you need a specific Forge or NeoForge build, set the **Forge Version** field in the server properties.
 
@@ -69,4 +70,4 @@ For Spigot, Bukkit, Pufferfish, the hybrids, Sponge, Limbo, NanoLimbo, Glowstone
 
 ## Java versions
 
-You never need to think about Java. DiscoPanel checks which Java version your Minecraft version needs and uses it. If you want to force a different one anyway, there's an override under **Advanced** when creating or editing a server.
+You never need to think about Java. DiscoPanel checks which Java version your Minecraft version needs and uses it. If you want to force a different one anyway, there's an override under **Advanced** when creating or editing a server. Native servers such as [Pumpkin](/guides/pumpkin/) do not use Java and run on a separate non-Java runtime image.

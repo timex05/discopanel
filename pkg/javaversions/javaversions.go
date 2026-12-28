@@ -13,6 +13,14 @@ var Supported = []int{8, 11, 17, 21, 25}
 // Java versions with a published GraalVM image variant
 var Graal = []int{21, 25}
 
+// Runtime image tag for non-Java native Linux servers (e.g. Pumpkin)
+const NativeTag = "native"
+
+// Reports whether tag selects the non-Java native runtime
+func IsNativeTag(tag string) bool {
+	return tag == NativeTag
+}
+
 // Returns the runtime image tag for a Java version
 func Tag(major int) string {
 	return fmt.Sprintf("java%d", major)
@@ -25,6 +33,9 @@ func GraalTag(major int) string {
 
 // Reports whether tag matches a published runtime image
 func ValidTag(tag string) bool {
+	if IsNativeTag(tag) {
+		return true
+	}
 	for _, v := range Supported {
 		if tag == Tag(v) {
 			return true

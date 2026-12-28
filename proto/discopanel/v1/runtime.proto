@@ -18,6 +18,8 @@ enum LaunchKind {
   LAUNCH_KIND_ARGS_FILE = 2;
   // Java <flags> <exec tokens verbatim>
   LAUNCH_KIND_CUSTOM = 3;
+  // Native executable run directly without Java
+  LAUNCH_KIND_BINARY = 4;
 }
 
 // Tells the runtime entrypoint how to start the server process
@@ -31,6 +33,10 @@ message LaunchSpec {
   ModLoader loader = 6;
   string mc_version = 7;
   int32 java_major = 8;
+  // Relative path to native executable for LAUNCH_KIND_BINARY
+  string binary = 9;
+  // Extra CLI arguments passed to the native binary for LAUNCH_KIND_BINARY
+  repeated string args = 10;
 }
 
 // Tells the runtime supervisor how to reach the panel
