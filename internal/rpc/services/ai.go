@@ -21,10 +21,15 @@ type AIManager interface {
 	TestConnectionProto(ctx context.Context, req *v1.TestAIConnectionRequest) *v1.TestAIConnectionResponse
 	ListModelsProto(ctx context.Context, req *v1.ListAIModelsRequest) ([]*v1.AIModelInfo, error)
 	ListToolsProto(ctx context.Context, user *v1.User, authHeader, remoteAddr string) ([]*v1.AIToolInfo, error)
-	StreamChatProto(ctx context.Context, authHeader, remoteAddr string, req *v1.AIChatRequest, send func(*v1.AIChatEvent) error) error
+	ListConversationsProto(ctx context.Context, user *v1.User) ([]*v1.AIConversationSummary, error)
+	GetConversationProto(ctx context.Context, user *v1.User, convID string) (*v1.GetAIConversationResponse, error)
+	DeleteConversationProto(ctx context.Context, user *v1.User, convID string) error
+	ClearConversationsProto(ctx context.Context, user *v1.User) (int32, error)
+	StreamSendMessageProto(ctx context.Context, authHeader, remoteAddr string, req *v1.SendAIMessageRequest, send func(*v1.AIChatEvent) error) error
+	StreamResolveApprovalsProto(ctx context.Context, authHeader, remoteAddr string, req *v1.ResolveAIToolApprovalsRequest, send func(*v1.AIChatEvent) error) error
 }
 
-// AIService exposes DiscoAI status, global admin settings, model discovery, and tool inspection over ConnectRPC.
+// AIService exposes DiscoAI status, global admin settings, conversations, and streaming chat over ConnectRPC.
 type AIService struct {
 	manager AIManager
 	log     *logger.Logger
@@ -82,9 +87,50 @@ func (s *AIService) ListAITools(ctx context.Context, req *connect.Request[v1.Lis
 	return connect.NewResponse(&v1.ListAIToolsResponse{Tools: tools}), nil
 }
 
-// Chat streams a DiscoAI turn over ConnectRPC server streaming.
-// Unary interceptors skip streams, so StreamChatProto enforces authentication and ai:read RBAC directly.
-func (s *AIService) Chat(ctx context.Context, req *connect.Request[v1.AIChatRequest], stream *connect.ServerStream[v1.AIChatEvent]) error {
+func (s *AIService) ListConversations(ctx context.Context, _ *connect.Request[v1.ListAIConversationsRequest]) (*connect.Response[v1.ListAIConversationsResponse], error) {
+	user := auth.GetUserFromContext(ctx)
+	convs, err := s.manager.ListConversationsProto(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.ListAIConversationsResponse{Conversations: convs}), nil
+}
+
+func (s *AIService) GetConversation(ctx context.Context, req *connect.Request[v1.GetAIConversationRequest]) (*connect.Response[v1.GetAIConversationResponse], error) {
+	user := auth.GetUserFromContext(ctx)
+	resp, err := s.manager.GetConversationProto(ctx, user, req.Msg.ConversationId)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}
+
+func (s *AIService) DeleteConversation(ctx context.Context, req *connect.Request[v1.DeleteAIConversationRequest]) (*connect.Response[v1.DeleteAIConversationResponse], error) {
+	user := auth.GetUserFromContext(ctx)
+	if err := s.manager.DeleteConversationProto(ctx, user, req.Msg.ConversationId); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.DeleteAIConversationResponse{}), nil
+}
+
+func (s *AIService) ClearConversations(ctx context.Context, _ *connect.Request[v1.ClearAIConversationsRequest]) (*connect.Response[v1.ClearAIConversationsResponse], error) {
+	user := auth.GetUserFromContext(ctx)
+	deleted, err := s.manager.ClearConversationsProto(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.ClearAIConversationsResponse{DeletedCount: deleted}), nil
+}
+
+// SendMessage streams a DiscoAI chat turn over ConnectRPC server streaming.
+// Unary interceptors skip streams, so StreamSendMessageProto enforces auth and AI Read RBAC directly.
+func (s *AIService) SendMessage(ctx context.Context, req *connect.Request[v1.SendAIMessageRequest], stream *connect.ServerStream[v1.AIChatEvent]) error {
 	stream.ResponseHeader().Set("X-Accel-Buffering", "no")
-	return s.manager.StreamChatProto(ctx, req.Header().Get("Authorization"), req.Peer().Addr, req.Msg, stream.Send)
+	return s.manager.StreamSendMessageProto(ctx, req.Header().Get("Authorization"), req.Peer().Addr, req.Msg, stream.Send)
+}
+
+// ResolveToolApprovals validates server-tracked approvals and streams the continuation turn.
+func (s *AIService) ResolveToolApprovals(ctx context.Context, req *connect.Request[v1.ResolveAIToolApprovalsRequest], stream *connect.ServerStream[v1.AIChatEvent]) error {
+	stream.ResponseHeader().Set("X-Accel-Buffering", "no")
+	return s.manager.StreamResolveApprovalsProto(ctx, req.Header().Get("Authorization"), req.Peer().Addr, req.Msg, stream.Send)
 }

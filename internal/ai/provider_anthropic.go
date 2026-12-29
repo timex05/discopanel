@@ -22,7 +22,7 @@ func newAnthropicProvider(baseURL, apiKey string, httpClient *http.Client) *anth
 	opts := []option.RequestOption{
 		option.WithBaseURL(cleanBase),
 		option.WithHTTPClient(httpClient),
-		option.WithMaxRetries(1),
+		option.WithMaxRetries(0),
 	}
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
@@ -78,9 +78,14 @@ func (p *anthropicProvider) StreamChat(ctx context.Context, req ChatRequest, onD
 	}
 	flushToolResults()
 
+	maxTokens := int64(req.MaxTokens)
+	if maxTokens < MinMaxTokens {
+		maxTokens = DefaultMaxTokens
+	}
+
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(req.Model),
-		MaxTokens: 4096,
+		MaxTokens: maxTokens,
 		Messages:  msgs,
 	}
 	if strings.TrimSpace(req.System) != "" {

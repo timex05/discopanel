@@ -57,10 +57,22 @@ func NewBridge(rpcMux http.Handler, enforcer *rbac.Enforcer) (*Bridge, error) {
 	}, nil
 }
 
-// Connect establishes a caller-scoped in-memory MCP session.
-func (b *Bridge) Connect(ctx context.Context, caller Caller, readOnly bool) (*Session, error) {
+// Catalog returns the shared MCP operation catalog for policy inspection.
+func (b *Bridge) Catalog() *Catalog {
+	if b == nil {
+		return nil
+	}
+	return b.catalog
+}
+
+// Connect establishes a caller-scoped in-memory MCP session gated by caps.
+func (b *Bridge) Connect(ctx context.Context, caller Caller, caps CapabilitySet) (*Session, error) {
 	if b == nil {
 		return nil, errors.New("MCP bridge is not initialized")
+	}
+
+	if caller.SourcePrefix == "" {
+		caller.SourcePrefix = "discoai"
 	}
 
 	version := config.AppVersion()
@@ -81,9 +93,9 @@ func (b *Bridge) Connect(ctx context.Context, caller Caller, readOnly bool) (*Se
 		}
 	})
 
-	registerCuratedTools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, readOnly)
+	registerCuratedTools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, caps)
 	registerDocTools(mcpServer)
-	registerAPITools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, readOnly)
+	registerAPITools(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User, caps)
 	registerResources(mcpServer, b.catalog, b.invoker, b.enforcer, caller.User)
 
 	serverTransport, clientTransport := sdkmcp.NewInMemoryTransports()

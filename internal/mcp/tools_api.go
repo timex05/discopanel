@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/discohaus/discopanel/internal/rbac"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
@@ -32,11 +33,13 @@ type operationSummary struct {
 	Service    string     `json:"service"`
 	Summary    string     `json:"summary"`
 	Tier       SafetyTier `json:"tier"`
+	Capability Capability `json:"capability"`
 	CallTool   string     `json:"call_tool"`
 	Permission string     `json:"permission"`
 }
 
-func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, enforcer *rbac.Enforcer, user *v1.User, readOnly bool) {
+func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, enforcer *rbac.Enforcer, user *v1.User, caps CapabilitySet) {
+	readOnly := !caps.Write && !caps.Execute
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "api_list_operations",
 		Description: "List available DiscoPanel v1 API operations across all services (servers, files, properties, mods, modpacks, tasks, modules, proxy, users, roles, auth, invites, support, uploads), filtered by your permissions and optional service/query/tier filters.",
@@ -52,7 +55,7 @@ func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, 
 
 		var results []operationSummary
 		for _, op := range catalog.Operations() {
-			if readOnly && op.Tier != TierRead {
+			if !caps.Allows(op.Capability) {
 				continue
 			}
 			if !catalog.CanCall(enforcer, caller.User, op) {
@@ -81,6 +84,7 @@ func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, 
 				Service:    op.Service,
 				Summary:    op.Summary,
 				Tier:       op.Tier,
+				Capability: op.Capability,
 				CallTool:   callToolForTier(op.Tier),
 				Permission: permStr,
 			})
@@ -106,8 +110,11 @@ func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, 
 		if !ok {
 			return nil, nil, fmt.Errorf("unknown operation %q; use api_list_operations to discover valid operations", in.Operation)
 		}
-		if readOnly && op.Tier != TierRead {
-			return nil, nil, fmt.Errorf("operation %s is unavailable in read-only mode", op.ID)
+		if !caps.Allows(op.Capability) {
+			if !caps.Write && !caps.Execute {
+				return nil, nil, fmt.Errorf("operation %s is unavailable in read-only mode", op.ID)
+			}
+			return nil, nil, fmt.Errorf("operation %s requires %s capability which is unavailable for your role or mode", op.ID, op.Capability)
 		}
 		if !catalog.CanCall(enforcer, caller.User, op) {
 			return nil, nil, fmt.Errorf("insufficient permissions for operation %s (%s)", op.ID, PermSummary(op.Perm))
@@ -118,6 +125,7 @@ func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, 
 			"procedure":       op.Procedure,
 			"summary":         op.Summary,
 			"tier":            op.Tier,
+			"capability":      op.Capability,
 			"call_tool":       callToolForTier(op.Tier),
 			"permission":      PermSummary(op.Perm),
 			"request_schema":  MessageSchema(op.Input),
@@ -125,42 +133,42 @@ func registerAPITools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, 
 		})
 	})
 
-	if catalog.HasPermittedTier(enforcer, user, TierRead) {
+	if catalog.HasPermittedTier(enforcer, user, TierRead, caps) {
 		sdkmcp.AddTool(server, &sdkmcp.Tool{
 			Name:        "api_call_read",
 			Description: "Invoke any read-only DiscoPanel v1 API operation (discover with api_list_operations and inspect parameters with api_describe_operation).",
 			Annotations: readAnnotations("Call Read-Only DiscoPanel API", true),
-		}, makeTieredAPICaller(catalog, invoker, TierRead, readOnly))
+		}, makeTieredAPICaller(catalog, invoker, TierRead, caps))
 	}
 
-	if !readOnly && catalog.HasPermittedTier(enforcer, user, TierWrite) {
+	if catalog.HasPermittedTier(enforcer, user, TierWrite, caps) {
 		sdkmcp.AddTool(server, &sdkmcp.Tool{
 			Name:        "api_call_write",
 			Description: "Invoke a mutating (non-destructive) DiscoPanel v1 API operation such as create, update, start, stop, restart, or command.",
 			Annotations: writeAnnotations("Call Mutating DiscoPanel API", false, true),
-		}, makeTieredAPICaller(catalog, invoker, TierWrite, readOnly))
+		}, makeTieredAPICaller(catalog, invoker, TierWrite, caps))
 	}
 
-	if !readOnly && catalog.HasPermittedTier(enforcer, user, TierDestructive) {
+	if catalog.HasPermittedTier(enforcer, user, TierDestructive, caps) {
 		sdkmcp.AddTool(server, &sdkmcp.Tool{
 			Name:        "api_call_destructive",
-			Description: "Invoke a destructive DiscoPanel v1 API operation such as delete, recreate, restore backup, clear logs, revoke token, or recovery reset.",
+			Description: "Invoke a destructive DiscoPanel v1 API operation such as delete, recreate, restore backup, or clear logs.",
 			Annotations: destructiveAnnotations("Call Destructive DiscoPanel API", false),
-		}, makeTieredAPICaller(catalog, invoker, TierDestructive, readOnly))
+		}, makeTieredAPICaller(catalog, invoker, TierDestructive, caps))
 	}
 }
 
-func makeTieredAPICaller(catalog *Catalog, invoker Invoker, tier SafetyTier, readOnly bool) sdkmcp.ToolHandlerFor[callOperationInput, any] {
+func makeTieredAPICaller(catalog *Catalog, invoker Invoker, tier SafetyTier, caps CapabilitySet) sdkmcp.ToolHandlerFor[callOperationInput, any] {
 	return func(ctx context.Context, _ *sdkmcp.CallToolRequest, in callOperationInput) (*sdkmcp.CallToolResult, any, error) {
-		if readOnly && tier != TierRead {
-			return nil, nil, fmt.Errorf("MCP server is in read-only mode")
-		}
 		op, ok := catalog.Resolve(in.Operation)
 		if !ok {
 			return nil, nil, fmt.Errorf("unknown operation %q; use api_list_operations to discover valid operations", in.Operation)
 		}
-		if readOnly && op.Tier != TierRead {
-			return nil, nil, fmt.Errorf("operation %s is not allowed in read-only mode", op.ID)
+		if !caps.Allows(op.Capability) {
+			if !caps.Write && !caps.Execute {
+				return nil, nil, fmt.Errorf("operation %s is unavailable in read-only mode", op.ID)
+			}
+			return nil, nil, fmt.Errorf("operation %s requires %s capability which is unavailable for your role or mode", op.ID, op.Capability)
 		}
 		if op.Tier != tier {
 			return nil, nil, fmt.Errorf("operation %s has safety tier %q; call it with %s instead", op.ID, op.Tier, callToolForTier(op.Tier))
@@ -202,7 +210,11 @@ func jsonToolResult(v any) (*sdkmcp.CallToolResult, any, error) {
 func rawJSONToolResult(raw []byte, maxBytes int) *sdkmcp.CallToolResult {
 	text := string(raw)
 	if len(raw) > maxBytes {
-		text = string(raw[:maxBytes]) + fmt.Sprintf("\n... [truncated: response was %d bytes, limit %d bytes]", len(raw), maxBytes)
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(raw[cut]) {
+			cut--
+		}
+		text = string(raw[:cut]) + fmt.Sprintf("\n... [truncated: response was %d bytes, limit %d bytes]", len(raw), maxBytes)
 	}
 	return &sdkmcp.CallToolResult{
 		Content: []sdkmcp.Content{

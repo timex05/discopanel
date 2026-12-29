@@ -324,8 +324,14 @@ func TestCatalogCoversAllProcedures(t *testing.T) {
 				if md.IsStreamingClient() || md.IsStreamingServer() {
 					continue
 				}
-				protoCount++
 				proc := fmt.Sprintf("/%s/%s", sd.FullName(), md.Name())
+				if IsDeniedProcedure(proc) {
+					if _, ok := cat.Resolve(proc); ok {
+						t.Errorf("denied procedure %s must not be present in catalog", proc)
+					}
+					continue
+				}
+				protoCount++
 				op, ok := cat.Resolve(proc)
 				if !ok {
 					t.Errorf("procedure %s missing from catalog", proc)
@@ -342,7 +348,25 @@ func TestCatalogCoversAllProcedures(t *testing.T) {
 	})
 
 	if protoCount == 0 || len(cat.Operations()) != protoCount {
-		t.Fatalf("catalog has %d ops, proto registry has %d unary procedures", len(cat.Operations()), protoCount)
+		t.Fatalf("catalog has %d ops, non-denied proto registry has %d unary procedures", len(cat.Operations()), protoCount)
+	}
+
+	// Verify hard-denied identity, token, role, and AI-config mutations are excluded from catalog
+	for _, denied := range []string{
+		"/discopanel.v1.AIService/UpdateAIConfig",
+		"/discopanel.v1.AIService/TestAIConnection",
+		"/discopanel.v1.AIService/ListAIModels",
+		"/discopanel.v1.AuthService/CreateAPIToken",
+		"/discopanel.v1.AuthService/DeleteAPIToken",
+		"/discopanel.v1.AuthService/ChangePassword",
+		"/discopanel.v1.AuthService/UseRecoveryKey",
+		"/discopanel.v1.UserService/CreateUser",
+		"/discopanel.v1.RoleService/UpdateRole",
+		"/discopanel.v1.RoleService/UpdatePermissions",
+	} {
+		if _, ok := cat.Resolve(denied); ok {
+			t.Errorf("denied procedure %s unexpectedly resolved in catalog", denied)
+		}
 	}
 
 	for proc, want := range map[string]SafetyTier{
@@ -353,8 +377,6 @@ func TestCatalogCoversAllProcedures(t *testing.T) {
 		"/discopanel.v1.ServerService/RestoreBackup":   TierDestructive,
 		"/discopanel.v1.ServerService/ClearServerLogs": TierDestructive,
 		"/discopanel.v1.ModuleService/RecreateModule":  TierDestructive,
-		"/discopanel.v1.AuthService/UseRecoveryKey":    TierDestructive,
-		"/discopanel.v1.AuthService/DeleteAPIToken":    TierDestructive,
 		"/discopanel.v1.AuthService/GetCurrentUser":    TierRead,
 		"/discopanel.v1.FileService/ListHostFiles":     TierWrite,
 	} {
@@ -364,6 +386,25 @@ func TestCatalogCoversAllProcedures(t *testing.T) {
 		}
 		if op.Tier != want {
 			t.Errorf("%s tier = %q, want %q", proc, op.Tier, want)
+		}
+	}
+
+	// Verify CapabilityExecute vs CapabilityWrite mapping
+	for proc, wantCap := range map[string]Capability{
+		"/discopanel.v1.ServerService/ListServers":  CapabilityRead,
+		"/discopanel.v1.ServerService/StartServer":  CapabilityExecute,
+		"/discopanel.v1.ServerService/SendCommand":  CapabilityExecute,
+		"/discopanel.v1.ServerService/SendChat":     CapabilityExecute,
+		"/discopanel.v1.TaskService/TriggerTask":    CapabilityExecute,
+		"/discopanel.v1.FileService/UpdateFile":     CapabilityWrite,
+		"/discopanel.v1.ServerService/DeleteServer": CapabilityWrite,
+	} {
+		op, ok := cat.Resolve(proc)
+		if !ok {
+			t.Fatalf("missing expected procedure %s", proc)
+		}
+		if op.Capability != wantCap {
+			t.Errorf("%s capability = %q, want %q", proc, op.Capability, wantCap)
 		}
 	}
 }

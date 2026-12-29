@@ -86,7 +86,7 @@ func TestDocsMCPToolsAndResourcesViaBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := bridge.Connect(ctx, Caller{User: user, AuthHeader: "Bearer " + tok}, true)
+	session, err := bridge.Connect(ctx, Caller{User: user, AuthHeader: "Bearer " + tok}, CapabilitySet{Read: true})
 	if err != nil {
 		t.Fatal(err)
 	}

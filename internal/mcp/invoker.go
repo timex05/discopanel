@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/discohaus/discopanel/internal/metrics"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 )
 
@@ -20,9 +21,10 @@ const (
 
 // Caller captures the authenticated HTTP caller for in-process RPC dispatch.
 type Caller struct {
-	User       *v1.User
-	AuthHeader string
-	RemoteAddr string
+	User         *v1.User
+	AuthHeader   string
+	RemoteAddr   string
+	SourcePrefix string
 }
 
 type callerContextKey struct{}
@@ -78,6 +80,9 @@ func NewHTTPInvoker(handler http.Handler, catalog *Catalog) *HTTPInvoker {
 }
 
 func (i *HTTPInvoker) Call(ctx context.Context, caller Caller, procedure string, body []byte) ([]byte, error) {
+	if IsDeniedProcedure(procedure) {
+		return nil, fmt.Errorf("procedure %s is blocked for MCP and DiscoAI invocation", procedure)
+	}
 	if _, ok := i.catalog.Resolve(procedure); !ok {
 		return nil, fmt.Errorf("unknown procedure: %s", procedure)
 	}
@@ -86,7 +91,12 @@ func (i *HTTPInvoker) Call(ctx context.Context, caller Caller, procedure string,
 		body = []byte("{}")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, procedure, bytes.NewReader(body))
+	reqCtx := ctx
+	if caller.SourcePrefix != "" {
+		reqCtx = metrics.WithSourcePrefix(reqCtx, caller.SourcePrefix)
+	}
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, procedure, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to build RPC request: %w", err)
 	}

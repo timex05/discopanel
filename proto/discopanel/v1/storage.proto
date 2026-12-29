@@ -914,6 +914,18 @@ message User {
       {
         model: "UserRole"
         fk: "user_id"
+      },
+      {
+        model: "AIConversation"
+        fk: "user_id"
+      },
+      {
+        model: "AIMessage"
+        fk: "user_id"
+      },
+      {
+        model: "AIToolApproval"
+        fk: "user_id"
       }
     ]
     queries: [
@@ -1292,6 +1304,118 @@ message SystemSetting {
   option (protogorm.v1.model) = {table: "system_settings"};
   string key = 1 [(protogorm.v1.db) = {tag: "primaryKey"}];
   string value = 2 [(protogorm.v1.db) = {tag: "not null"}];
+}
+
+// Persisted DiscoAI conversation scoped to one user
+message AIConversation {
+  option (protogorm.v1.model) = {
+    table: "ai_conversations"
+    order_by: "updated_at DESC"
+    cascades: [
+      {
+        model: "AIMessage"
+        fk: "conversation_id"
+      },
+      {
+        model: "AIToolApproval"
+        fk: "conversation_id"
+      }
+    ]
+    queries: [
+      {
+        name: "ListUserAIConversations"
+        kind: QUERY_KIND_LIST
+        where: "user_id = ?"
+        params: ["userID string"]
+        order_by: "updated_at DESC"
+      },
+      {
+        name: "GetUserAIConversation"
+        kind: QUERY_KIND_GET
+        where: "id = ? AND user_id = ?"
+        params: [
+          "id string",
+          "userID string"
+        ]
+      }
+    ]
+  };
+  string id = 1 [(protogorm.v1.db) = {tag: "primaryKey"}];
+  string user_id = 2 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string title = 3 [(protogorm.v1.db) = {tag: "not null"}];
+  google.protobuf.Timestamp created_at = 4 [(protogorm.v1.db) = {tag: "not null"}];
+  google.protobuf.Timestamp updated_at = 5 [(protogorm.v1.db) = {tag: "not null;index"}];
+}
+
+// Persisted message turn or tool result belonging to a DiscoAI conversation
+message AIMessage {
+  option (protogorm.v1.model) = {
+    table: "ai_messages"
+    order_by: "seq ASC"
+    queries: [
+      {
+        name: "ListAIConversationMessages"
+        kind: QUERY_KIND_LIST
+        where: "conversation_id = ? AND user_id = ?"
+        params: [
+          "conversationID string",
+          "userID string"
+        ]
+        order_by: "seq ASC"
+      }
+    ]
+  };
+  string id = 1 [(protogorm.v1.db) = {tag: "primaryKey"}];
+  string conversation_id = 2 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string user_id = 3 [(protogorm.v1.db) = {tag: "not null;index"}];
+  int32 seq = 4 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string role = 5 [(protogorm.v1.db) = {tag: "not null"}];
+  string content = 6 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  string thinking = 7 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  int64 thinking_ms = 8 [(protogorm.v1.db) = {tag: "not null;default:0"}];
+  string tool_calls_json = 9 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  string tool_call_id = 10 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  string tool_name = 11 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  string tool_title = 12 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  bool is_error = 13 [(protogorm.v1.db) = {tag: "not null;default:false"}];
+  int64 duration_ms = 14 [(protogorm.v1.db) = {tag: "not null;default:0"}];
+  string error = 15 [(protogorm.v1.db) = {tag: "not null;default:''"}];
+  google.protobuf.Timestamp created_at = 16 [(protogorm.v1.db) = {tag: "not null"}];
+}
+
+// Server-tracked approval record for a pending mutating DiscoAI tool invocation
+message AIToolApproval {
+  option (protogorm.v1.model) = {
+    table: "ai_tool_approvals"
+    order_by: "created_at ASC"
+    queries: [
+      {
+        name: "ListPendingAIToolApprovals"
+        kind: QUERY_KIND_LIST
+        where: "conversation_id = ? AND user_id = ? AND status = ?"
+        params: [
+          "conversationID string",
+          "userID string",
+          "status string"
+        ]
+        order_by: "created_at ASC"
+      }
+    ]
+  };
+  string id = 1 [(protogorm.v1.db) = {tag: "primaryKey"}];
+  string conversation_id = 2 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string user_id = 3 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string assistant_message_id = 4 [(protogorm.v1.db) = {tag: "not null;index"}];
+  string tool_call_id = 5 [(protogorm.v1.db) = {tag: "not null"}];
+  string tool_name = 6 [(protogorm.v1.db) = {tag: "not null"}];
+  string tool_title = 7 [(protogorm.v1.db) = {tag: "not null"}];
+  string arguments_json = 8 [(protogorm.v1.db) = {tag: "not null"}];
+  string capability = 9 [(protogorm.v1.db) = {tag: "not null"}];
+  bool destructive = 10 [(protogorm.v1.db) = {tag: "not null;default:false"}];
+  string status = 11 [(protogorm.v1.db) = {tag: "not null;default:'pending';index"}];
+  google.protobuf.Timestamp expires_at = 12 [(protogorm.v1.db) = {tag: "not null;index"}];
+  google.protobuf.Timestamp resolved_at = 13;
+  google.protobuf.Timestamp created_at = 14 [(protogorm.v1.db) = {tag: "not null"}];
 }
 
 // Casbin policy row, schema declaration only

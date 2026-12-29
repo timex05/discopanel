@@ -54,14 +54,26 @@ type MCPConfig struct {
 
 // Built-in DiscoAI WebUI assistant settings
 type AIConfig struct {
-	Enabled      bool   `mapstructure:"enabled" json:"enabled"`
-	Provider     string `mapstructure:"provider" json:"provider"`
-	BaseURL      string `mapstructure:"base_url" json:"base_url"`
-	APIKey       string `mapstructure:"api_key" json:"api_key" alias:"secret"`
-	Model        string `mapstructure:"model" json:"model"`
-	SystemPrompt string `mapstructure:"system_prompt" json:"system_prompt"`
-	MaxSteps     int    `mapstructure:"max_steps" json:"max_steps"`
-	ReadOnly     bool   `mapstructure:"read_only" json:"read_only"`
+	Enabled                  bool   `mapstructure:"enabled" json:"enabled"`
+	Provider                 string `mapstructure:"provider" json:"provider"`
+	BaseURL                  string `mapstructure:"base_url" json:"base_url"`
+	APIKey                   string `mapstructure:"api_key" json:"api_key" alias:"secret"`
+	Model                    string `mapstructure:"model" json:"model"`
+	SystemPrompt             string `mapstructure:"system_prompt" json:"system_prompt"`
+	MaxSteps                 int    `mapstructure:"max_steps" json:"max_steps"`
+	MaxTokens                int    `mapstructure:"max_tokens" json:"max_tokens"`
+	ReadOnly                 bool   `mapstructure:"read_only" json:"read_only"`
+	AllowPrivateEndpoints    bool   `mapstructure:"allow_private_endpoints" json:"allow_private_endpoints"`
+	MaxConversationsPerUser  int    `mapstructure:"max_conversations_per_user" json:"max_conversations_per_user"`
+	ApprovalTTLSeconds       int    `mapstructure:"approval_ttl_seconds" json:"approval_ttl_seconds"`
+	StreamIdleTimeoutSeconds int    `mapstructure:"stream_idle_timeout_seconds" json:"stream_idle_timeout_seconds"`
+	ToolTimeoutSeconds       int    `mapstructure:"tool_timeout_seconds" json:"tool_timeout_seconds"`
+	LongToolTimeoutSeconds   int    `mapstructure:"long_tool_timeout_seconds" json:"long_tool_timeout_seconds"`
+	TurnTimeoutSeconds       int    `mapstructure:"turn_timeout_seconds" json:"turn_timeout_seconds"`
+	MaxConcurrentPerUser     int    `mapstructure:"max_concurrent_per_user" json:"max_concurrent_per_user"`
+	MaxConcurrentGlobal      int    `mapstructure:"max_concurrent_global" json:"max_concurrent_global"`
+	RateLimitTurns           int    `mapstructure:"rate_limit_turns" json:"rate_limit_turns"`
+	RateLimitWindowSeconds   int    `mapstructure:"rate_limit_window_seconds" json:"rate_limit_window_seconds"`
 }
 
 // Hourly heartbeat settings for discohaus hub
@@ -382,7 +394,19 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("ai.model", "gpt-4o-mini")
 	v.SetDefault("ai.system_prompt", "")
 	v.SetDefault("ai.max_steps", 12)
+	v.SetDefault("ai.max_tokens", 8192)
 	v.SetDefault("ai.read_only", false)
+	v.SetDefault("ai.allow_private_endpoints", false)
+	v.SetDefault("ai.max_conversations_per_user", 50)
+	v.SetDefault("ai.approval_ttl_seconds", 600)
+	v.SetDefault("ai.stream_idle_timeout_seconds", 90)
+	v.SetDefault("ai.tool_timeout_seconds", 30)
+	v.SetDefault("ai.long_tool_timeout_seconds", 120)
+	v.SetDefault("ai.turn_timeout_seconds", 300)
+	v.SetDefault("ai.max_concurrent_per_user", 1)
+	v.SetDefault("ai.max_concurrent_global", 8)
+	v.SetDefault("ai.rate_limit_turns", 20)
+	v.SetDefault("ai.rate_limit_window_seconds", 600)
 }
 
 func validateConfig(cfg *Config) error {
@@ -474,8 +498,10 @@ func validateConfig(cfg *Config) error {
 	if cfg.AI.Provider == "" {
 		cfg.AI.Provider = "openai"
 	}
-	if cfg.AI.Provider != "openai" && cfg.AI.Provider != "anthropic" {
-		return fmt.Errorf("ai.provider must be \"openai\" or \"anthropic\", got %q", cfg.AI.Provider)
+	switch cfg.AI.Provider {
+	case "openai", "anthropic", "gemini", "ollama":
+	default:
+		return fmt.Errorf("ai.provider must be \"openai\", \"anthropic\", \"gemini\", or \"ollama\", got %q", cfg.AI.Provider)
 	}
 	if strings.TrimSpace(cfg.AI.BaseURL) != "" {
 		u, err := url.Parse(strings.TrimSpace(cfg.AI.BaseURL))
@@ -489,6 +515,45 @@ func validateConfig(cfg *Config) error {
 	}
 	if cfg.AI.MaxSteps > 25 {
 		cfg.AI.MaxSteps = 25
+	}
+	if cfg.AI.MaxTokens <= 0 {
+		cfg.AI.MaxTokens = 8192
+	}
+	if cfg.AI.MaxTokens < 256 {
+		cfg.AI.MaxTokens = 256
+	}
+	if cfg.AI.MaxTokens > 131072 {
+		cfg.AI.MaxTokens = 131072
+	}
+	if cfg.AI.MaxConversationsPerUser <= 0 {
+		cfg.AI.MaxConversationsPerUser = 50
+	}
+	if cfg.AI.ApprovalTTLSeconds <= 0 {
+		cfg.AI.ApprovalTTLSeconds = 600
+	}
+	if cfg.AI.StreamIdleTimeoutSeconds <= 0 {
+		cfg.AI.StreamIdleTimeoutSeconds = 90
+	}
+	if cfg.AI.ToolTimeoutSeconds <= 0 {
+		cfg.AI.ToolTimeoutSeconds = 30
+	}
+	if cfg.AI.LongToolTimeoutSeconds <= 0 {
+		cfg.AI.LongToolTimeoutSeconds = 120
+	}
+	if cfg.AI.TurnTimeoutSeconds <= 0 {
+		cfg.AI.TurnTimeoutSeconds = 300
+	}
+	if cfg.AI.MaxConcurrentPerUser <= 0 {
+		cfg.AI.MaxConcurrentPerUser = 1
+	}
+	if cfg.AI.MaxConcurrentGlobal <= 0 {
+		cfg.AI.MaxConcurrentGlobal = 8
+	}
+	if cfg.AI.RateLimitTurns <= 0 {
+		cfg.AI.RateLimitTurns = 20
+	}
+	if cfg.AI.RateLimitWindowSeconds <= 0 {
+		cfg.AI.RateLimitWindowSeconds = 600
 	}
 
 	return nil

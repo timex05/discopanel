@@ -3,12 +3,13 @@ syntax = "proto3";
 package discopanel.v1;
 
 import "discopanel/options/v1/options.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/discohaus/discopanel/pkg/proto/discopanel/v1;discopanelv1";
 
-// Built-in DiscoAI assistant configuration and discovery
+// Built-in DiscoAI assistant configuration, conversation management, and streaming chat
 service AIService {
-  // Get DiscoAI availability and access flags for the current session
+  // Get DiscoAI availability and effective capability flags for the current session
   rpc GetAIStatus(GetAIStatusRequest) returns (GetAIStatusResponse) {
     option (discopanel.options.v1.perm) = {session: true};
   }
@@ -47,8 +48,43 @@ service AIService {
       action: ACTION_TYPE_READ
     };
   }
-  // Stream a DiscoAI chat turn with live status, reasoning, tool calls, and destructive confirmations
-  rpc Chat(AIChatRequest) returns (stream AIChatEvent) {
+  // List persisted DiscoAI conversations owned by the current user
+  rpc ListConversations(ListAIConversationsRequest) returns (ListAIConversationsResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Load a single persisted DiscoAI conversation with its messages and pending approvals
+  rpc GetConversation(GetAIConversationRequest) returns (GetAIConversationResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Delete a single DiscoAI conversation owned by the current user
+  rpc DeleteConversation(DeleteAIConversationRequest) returns (DeleteAIConversationResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Delete all DiscoAI conversations owned by the current user
+  rpc ClearConversations(ClearAIConversationsRequest) returns (ClearAIConversationsResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Send a user message in a new or existing conversation and stream live turn events
+  rpc SendMessage(SendAIMessageRequest) returns (stream AIChatEvent) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_AI
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Resolve one or more server-tracked pending tool approvals and stream the continuation turn
+  rpc ResolveToolApprovals(ResolveAIToolApprovalsRequest) returns (stream AIChatEvent) {
     option (discopanel.options.v1.perm) = {
       resource: RESOURCE_TYPE_AI
       action: ACTION_TYPE_READ
@@ -62,9 +98,12 @@ message GetAIStatusResponse {
   bool enabled = 1;
   bool configured = 2;
   bool can_use = 3;
-  bool read_only = 4;
-  string provider = 5;
-  string model = 6;
+  bool can_write = 4;
+  bool can_execute = 5;
+  bool read_only = 6;
+  string provider = 7;
+  string model = 8;
+  bool allow_private_endpoints = 9;
 }
 
 message GetAIConfigRequest {}
@@ -75,10 +114,13 @@ message GetAIConfigResponse {
   string base_url = 3;
   bool has_api_key = 4;
   string api_key_hint = 5;
-  string model = 6;
-  string system_prompt = 7;
-  int32 max_steps = 8;
-  bool read_only = 9;
+  bool api_key_managed_by_env = 6;
+  string model = 7;
+  string system_prompt = 8;
+  int32 max_steps = 9;
+  int32 max_tokens = 10;
+  bool read_only = 11;
+  bool allow_private_endpoints = 12;
 }
 
 message UpdateAIConfigRequest {
@@ -90,7 +132,8 @@ message UpdateAIConfigRequest {
   optional string model = 6;
   optional string system_prompt = 7;
   optional int32 max_steps = 8;
-  optional bool read_only = 9;
+  optional int32 max_tokens = 9;
+  optional bool read_only = 10;
 }
 
 message UpdateAIConfigResponse {
@@ -136,10 +179,30 @@ message AIToolInfo {
   string description = 3;
   bool read_only = 4;
   bool destructive = 5;
+  string capability = 6; // "read", "write", or "execute"
+  bool requires_approval = 7;
 }
 
 message ListAIToolsResponse {
   repeated AIToolInfo tools = 1;
+}
+
+message ListAIConversationsRequest {}
+
+message AIConversationSummary {
+  string id = 1;
+  string title = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp updated_at = 4;
+  int32 pending_approval_count = 5;
+}
+
+message ListAIConversationsResponse {
+  repeated AIConversationSummary conversations = 1;
+}
+
+message GetAIConversationRequest {
+  string conversation_id = 1;
 }
 
 message AIToolCall {
@@ -149,52 +212,83 @@ message AIToolCall {
   string extra_content_json = 4;
 }
 
-message AIChatMessage {
-  string role = 1; // "user", "assistant", or "tool"
-  string content = 2;
-  string thinking = 3;
-  repeated AIToolCall tool_calls = 4;
-  string tool_call_id = 5;
-  string tool_name = 6;
-  bool is_error = 7;
-}
-
-message AIServerContext {
+message AIConversationMessage {
   string id = 1;
-  string name = 2;
-  string status = 3;
-  string mc_version = 4;
-  string mod_loader = 5;
-  string players = 6;
-  int32 memory_mb = 7;
-  int32 port = 8;
-  string active_path = 9;
+  int32 seq = 2;
+  string role = 3; // "user", "assistant", or "tool"
+  string content = 4;
+  string thinking = 5;
+  int64 thinking_ms = 6;
+  repeated AIToolCall tool_calls = 7;
+  string tool_call_id = 8;
+  string tool_name = 9;
+  string tool_title = 10;
+  bool is_error = 11;
+  int64 duration_ms = 12;
+  string error = 13;
+  google.protobuf.Timestamp created_at = 14;
 }
 
+message PendingAIToolApproval {
+  string approval_id = 1;
+  string call_id = 2;
+  string name = 3;
+  string title = 4;
+  string arguments_json = 5;
+  string capability = 6; // "write" or "execute"
+  bool destructive = 7;
+  google.protobuf.Timestamp expires_at = 8;
+}
+
+message GetAIConversationResponse {
+  AIConversationSummary conversation = 1;
+  repeated AIConversationMessage messages = 2;
+  repeated PendingAIToolApproval pending_approvals = 3;
+}
+
+message DeleteAIConversationRequest {
+  string conversation_id = 1;
+}
+
+message DeleteAIConversationResponse {}
+
+message ClearAIConversationsRequest {}
+
+message ClearAIConversationsResponse {
+  int32 deleted_count = 1;
+}
+
+// Client-supplied view pointers resolved and validated server-side
 message AIPageContext {
   string pathname = 1;
-  string section = 2;
-  string active_tab = 3;
-  AIServerContext server = 4;
+  string active_tab = 2;
+  string server_id = 3;
+  string active_path = 4;
 }
 
-message AIResumeDecision {
-  string call_id = 1;
+message SendAIMessageRequest {
+  string conversation_id = 1;
+  string message = 2;
+  AIPageContext context = 3;
+}
+
+message AIToolApprovalDecision {
+  string approval_id = 1;
   bool approved = 2;
 }
 
-message AIChatRequest {
-  repeated AIChatMessage messages = 1;
-  AIPageContext context = 2;
-  AIResumeDecision resume_decision = 3;
+message ResolveAIToolApprovalsRequest {
+  string conversation_id = 1;
+  repeated AIToolApprovalDecision decisions = 2;
+  AIPageContext context = 3;
 }
 
 enum AIChatEventType {
   AI_CHAT_EVENT_TYPE_UNSPECIFIED = 0;
-  AI_CHAT_EVENT_TYPE_STATUS = 1;
-  AI_CHAT_EVENT_TYPE_THINKING_DELTA = 2;
-  AI_CHAT_EVENT_TYPE_TEXT_DELTA = 3;
-  AI_CHAT_EVENT_TYPE_ASSISTANT_TURN = 4;
+  AI_CHAT_EVENT_TYPE_CONVERSATION = 1;
+  AI_CHAT_EVENT_TYPE_STATUS = 2;
+  AI_CHAT_EVENT_TYPE_THINKING_DELTA = 3;
+  AI_CHAT_EVENT_TYPE_TEXT_DELTA = 4;
   AI_CHAT_EVENT_TYPE_TOOL_START = 5;
   AI_CHAT_EVENT_TYPE_TOOL_RESULT = 6;
   AI_CHAT_EVENT_TYPE_APPROVAL_REQUIRED = 7;
@@ -205,18 +299,21 @@ enum AIChatEventType {
 
 message AIChatEvent {
   AIChatEventType type = 1;
-  string text = 2;
-  string call_id = 3;
-  string name = 4;
-  string title = 5;
-  string arguments_json = 6;
-  string result = 7;
-  bool is_error = 8;
-  bool mutated = 9;
-  bool destructive = 10;
-  int64 duration_ms = 11;
-  repeated AIToolCall tool_calls = 12;
-  int32 step = 13;
-  string status = 14;
-  string message = 15;
+  string conversation_id = 2;
+  string title = 3;
+  string text = 4;
+  string call_id = 5;
+  string name = 6;
+  string tool_title = 7;
+  string arguments_json = 8;
+  string result = 9;
+  bool is_error = 10;
+  bool mutated = 11;
+  bool destructive = 12;
+  string capability = 13;
+  int64 duration_ms = 14;
+  repeated PendingAIToolApproval pending_approvals = 15;
+  int32 step = 16;
+  string status = 17;
+  string message = 18;
 }

@@ -6,42 +6,30 @@ import { runPageRefreshers } from '$lib/stores/refresh';
 import { aiContext } from '$lib/stores/ai-context.svelte';
 import {
 	AIChatEventType,
-	AIChatMessageSchema,
-	AIChatRequestSchema,
 	AIPageContextSchema,
-	AIResumeDecisionSchema,
-	AIServerContextSchema,
-	AIToolCallSchema,
-	type GetAIStatusResponse
+	AIToolApprovalDecisionSchema,
+	DeleteAIConversationRequestSchema,
+	GetAIConversationRequestSchema,
+	ResolveAIToolApprovalsRequestSchema,
+	SendAIMessageRequestSchema,
+	type AIConversationMessage,
+	type AIConversationSummary,
+	type GetAIStatusResponse,
+	type PendingAIToolApproval
 } from '$lib/proto/discopanel/v1/ai_pb';
-
-export interface AIToolCallWire {
-	id: string;
-	name: string;
-	arguments: unknown;
-	extra_content?: unknown;
-}
 
 export interface AIToolExecution {
 	callId: string;
+	approvalId?: string;
 	name: string;
 	title: string;
 	arguments: string;
+	capability?: string;
 	status: 'running' | 'awaiting_approval' | 'completed' | 'error' | 'cancelled';
 	result?: string;
 	isError?: boolean;
 	destructive?: boolean;
 	durationMs?: number;
-}
-
-export interface AIMessagePart {
-	role: 'user' | 'assistant' | 'tool';
-	content: string;
-	thinking?: string;
-	tool_calls?: AIToolCallWire[];
-	tool_call_id?: string;
-	tool_name?: string;
-	is_error?: boolean;
 }
 
 export interface UIChatEntry {
@@ -57,22 +45,16 @@ export interface UIChatEntry {
 	createdAt: number;
 }
 
-export interface AIConversation {
+export interface AIConversationItem {
 	id: string;
 	title: string;
 	updatedAt: number;
-	entries: UIChatEntry[];
-	wireMessages: AIMessagePart[];
+	pendingApprovalCount: number;
 }
 
-interface PersistedUserState {
-	activeId: string | null;
-	conversations: AIConversation[];
-}
-
-const MAX_CONVERSATIONS = 25;
-const STORAGE_PREFIX = 'discopanel_ai_v1_';
+const LEGACY_STORAGE_PREFIX = 'discopanel_ai_v1_';
 const UI_PREFS_KEY = 'discopanel_ai_ui_v1';
+const STREAM_FLUSH_MS = 50;
 
 function uid(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -90,84 +72,146 @@ function formatArgs(rawJson: string | undefined): string {
 	}
 }
 
-function toJsonString(value: unknown, fallback = ''): string {
-	if (value == null) return fallback;
-	if (typeof value === 'string') return value || fallback;
-	try {
-		return JSON.stringify(value);
-	} catch {
-		return fallback;
-	}
+function tsToMs(ts: { seconds?: bigint; nanos?: number } | undefined): number {
+	if (!ts || ts.seconds === undefined) return Date.now();
+	return Number(ts.seconds) * 1000 + Math.floor((ts.nanos ?? 0) / 1_000_000);
 }
 
-function parseJsonOrRaw(raw: string): unknown {
-	if (!raw) return undefined;
-	try {
-		return JSON.parse(raw);
-	} catch {
-		return raw;
-	}
-}
-
-function makeTitle(text: string): string {
-	const cleaned = text.replace(/\s+/g, ' ').trim();
-	if (!cleaned) return 'New chat';
-	return cleaned.length > 48 ? `${cleaned.slice(0, 48)}…` : cleaned;
-}
-
-function buildProtoChatRequest(
-	wireMessages: AIMessagePart[],
-	resumeDecision?: { call_id: string; approved: boolean }
-) {
+function buildProtoPageContext() {
 	const ctx = aiContext.payload;
-	const protoCtx = create(AIPageContextSchema, {
-		pathname: ctx.pathname,
-		section: ctx.section,
+	return create(AIPageContextSchema, {
+		pathname: ctx.pathname || '',
 		activeTab: ctx.active_tab ?? '',
-		server: ctx.server
-			? create(AIServerContextSchema, {
-					id: ctx.server.id,
-					name: ctx.server.name,
-					status: ctx.server.status,
-					mcVersion: ctx.server.mc_version,
-					modLoader: ctx.server.mod_loader,
-					players: ctx.server.players ?? '',
-					memoryMb: ctx.server.memory_mb ?? 0,
-					port: ctx.server.port ?? 0,
-					activePath: ctx.server.active_path ?? ''
-				})
-			: undefined
+		serverId: ctx.server?.id ?? '',
+		activePath: ctx.server?.active_path ?? ''
 	});
+}
 
-	const protoMsgs = wireMessages.map((m) =>
-		create(AIChatMessageSchema, {
-			role: m.role,
-			content: m.content,
-			thinking: m.thinking ?? '',
-			toolCallId: m.tool_call_id ?? '',
-			toolName: m.tool_name ?? '',
-			isError: m.is_error ?? false,
-			toolCalls: (m.tool_calls ?? []).map((tc) =>
-				create(AIToolCallSchema, {
-					id: tc.id,
+function clearLegacyLocalStorage() {
+	if (!browser) return;
+	try {
+		const toRemove: string[] = [];
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (key && key.startsWith(LEGACY_STORAGE_PREFIX)) {
+				toRemove.push(key);
+			}
+		}
+		for (const key of toRemove) {
+			localStorage.removeItem(key);
+		}
+	} catch {
+		// Ignore storage access errors
+	}
+}
+
+function buildEntriesFromServer(
+	messages: AIConversationMessage[],
+	pendingApprovals: PendingAIToolApproval[]
+): UIChatEntry[] {
+	const entries: UIChatEntry[] = [];
+	const pendingByCallId: Record<string, PendingAIToolApproval> = {};
+	for (const p of pendingApprovals) {
+		pendingByCallId[p.callId] = p;
+	}
+
+	let currentAssistant: UIChatEntry | null = null;
+	const toolByCallId: Record<string, AIToolExecution> = {};
+
+	for (const m of messages) {
+		if (m.role === 'user') {
+			currentAssistant = null;
+			entries.push({
+				id: m.id || uid(),
+				role: 'user',
+				content: m.content,
+				tools: [],
+				createdAt: tsToMs(m.createdAt)
+			});
+			continue;
+		}
+
+		if (m.role === 'assistant') {
+			if (!currentAssistant) {
+				currentAssistant = {
+					id: m.id || uid(),
+					role: 'assistant',
+					content: '',
+					tools: [],
+					createdAt: tsToMs(m.createdAt)
+				};
+				entries.push(currentAssistant);
+			}
+			if (m.thinking) {
+				currentAssistant.thinking = currentAssistant.thinking
+					? `${currentAssistant.thinking}\n\n${m.thinking}`
+					: m.thinking;
+			}
+			if (m.thinkingMs) {
+				currentAssistant.thinkingMs = (currentAssistant.thinkingMs ?? 0) + Number(m.thinkingMs);
+			}
+			if (m.content) {
+				currentAssistant.content = currentAssistant.content
+					? `${currentAssistant.content}\n\n${m.content}`
+					: m.content;
+			}
+			if (m.error) {
+				currentAssistant.error = m.error;
+			}
+			for (const tc of m.toolCalls) {
+				const pending = pendingByCallId[tc.id];
+				const exec: AIToolExecution = {
+					callId: tc.id,
+					approvalId: pending?.approvalId,
 					name: tc.name,
-					argumentsJson: toJsonString(tc.arguments, '{}'),
-					extraContentJson: toJsonString(tc.extra_content, '')
-				})
-			)
-		})
-	);
+					title: pending?.title || tc.name,
+					arguments: formatArgs(tc.argumentsJson),
+					capability: pending?.capability,
+					destructive: pending?.destructive,
+					status: pending ? 'awaiting_approval' : 'completed'
+				};
+				currentAssistant.tools.push(exec);
+				toolByCallId[tc.id] = exec;
+			}
+			continue;
+		}
 
-	return create(AIChatRequestSchema, {
-		messages: protoMsgs,
-		context: protoCtx,
-		resumeDecision: resumeDecision
-			? create(AIResumeDecisionSchema, {
-					callId: resumeDecision.call_id,
-					approved: resumeDecision.approved
-				})
-			: undefined
-	});
+		if (m.role === 'tool') {
+			const existing = toolByCallId[m.toolCallId];
+			const declined =
+				m.isError &&
+				(m.content.includes('declined by the user') || m.content.includes('cancelled'));
+			if (existing) {
+				existing.title = m.toolTitle || existing.title;
+				existing.status = declined ? 'cancelled' : m.isError ? 'error' : 'completed';
+				existing.result = m.content;
+				existing.isError = m.isError;
+				existing.durationMs = Number(m.durationMs) || undefined;
+			} else if (currentAssistant) {
+				currentAssistant.tools.push({
+					callId: m.toolCallId || uid(),
+					name: m.toolName || 'tool',
+					title: m.toolTitle || m.toolName || 'Tool',
+					arguments: '{}',
+					status: declined ? 'cancelled' : m.isError ? 'error' : 'completed',
+					result: m.content,
+					isError: m.isError,
+					durationMs: Number(m.durationMs) || undefined
+				});
+			}
+		}
+	}
+
+	return entries;
+}
+
+function toSummaryItem(s: AIConversationSummary): AIConversationItem {
+	return {
+		id: s.id,
+		title: s.title || 'New chat',
+		updatedAt: tsToMs(s.updatedAt),
+		pendingApprovalCount: s.pendingApprovalCount
+	};
 }
 
 function createAIChatStore() {
@@ -176,16 +220,18 @@ function createAIChatStore() {
 	let status = $state<GetAIStatusResponse | null>(null);
 	let statusLoaded = $state(false);
 
-	let currentUserKey = 'guest';
 	let loadedUserKey: string | null = null;
-	let conversations = $state<AIConversation[]>([]);
+	let conversations = $state<AIConversationItem[]>([]);
 	let activeId = $state<string | null>(null);
+	let entries = $state<UIChatEntry[]>([]);
+	let loadingConversation = $state(false);
 	let streaming = $state(false);
 	let streamStartedAt = $state<number | null>(null);
 	let abortController: AbortController | null = null;
 
-	// Load persisted UI preferences (sidebar open/width)
+	// Clean up any legacy browser-side chat transcripts and load lightweight UI prefs.
 	if (browser) {
+		clearLegacyLocalStorage();
 		try {
 			const raw = localStorage.getItem(UI_PREFS_KEY);
 			if (raw) {
@@ -209,102 +255,81 @@ function createAIChatStore() {
 		}
 	}
 
-	function saveUserConversations() {
-		if (!browser) return;
+	async function refreshConversationList() {
 		try {
-			const trimmed = conversations.slice(0, MAX_CONVERSATIONS);
-			const payload: PersistedUserState = {
-				activeId,
-				conversations: trimmed
-			};
-			localStorage.setItem(STORAGE_PREFIX + currentUserKey, JSON.stringify(payload));
+			const res = await rpcClient.ai.listConversations({}, silentCallOptions);
+			conversations = res.conversations.map(toSummaryItem);
 		} catch {
-			// Ignore quota errors
+			// Keep existing list on transient failures
 		}
 	}
 
-	function loadUserConversations(userKey: string) {
-		currentUserKey = userKey || 'guest';
-		if (!browser) return;
+	async function loadConversation(id: string) {
+		loadingConversation = true;
 		try {
-			const raw = localStorage.getItem(STORAGE_PREFIX + currentUserKey);
-			if (!raw) {
-				conversations = [];
-				activeId = null;
-				return;
-			}
-			const parsed = JSON.parse(raw) as PersistedUserState;
-			const loaded = Array.isArray(parsed.conversations) ? parsed.conversations : [];
-			// Reset any in-flight states left behind by a hard page refresh
-			for (const conv of loaded) {
-				for (const entry of conv.entries) {
-					entry.activity = undefined;
-					entry.thinkingActive = false;
-					for (const t of entry.tools) {
-						if (t.status === 'running') {
-							t.status = 'error';
-							t.result = t.result || 'Interrupted before completion.';
-						}
-					}
-				}
-			}
-			conversations = loaded;
-			activeId =
-				parsed.activeId && loaded.some((c) => c.id === parsed.activeId)
-					? parsed.activeId
-					: (loaded[0]?.id ?? null);
+			const res = await rpcClient.ai.getConversation(
+				create(GetAIConversationRequestSchema, { conversationId: id }),
+				silentCallOptions
+			);
+			activeId = id;
+			entries = buildEntriesFromServer(res.messages, res.pendingApprovals);
 		} catch {
-			conversations = [];
-			activeId = null;
+			entries = [];
+		} finally {
+			loadingConversation = false;
 		}
 	}
 
-	function ensureActiveConversation(): AIConversation {
-		const existing = conversations.find((c) => c.id === activeId);
-		if (existing) return existing;
-		const fresh: AIConversation = {
-			id: uid(),
-			title: 'New chat',
-			updatedAt: Date.now(),
-			entries: [],
-			wireMessages: []
-		};
-		conversations = [fresh, ...conversations].slice(0, MAX_CONVERSATIONS);
-		activeId = fresh.id;
-		saveUserConversations();
-		return fresh;
-	}
-
-	function touchConversation(conv: AIConversation) {
-		conv.updatedAt = Date.now();
-		conversations = [conv, ...conversations.filter((c) => c.id !== conv.id)].slice(
-			0,
-			MAX_CONVERSATIONS
-		);
-		saveUserConversations();
-	}
-
-	async function runStream(
-		conv: AIConversation,
-		assistantEntry: UIChatEntry,
-		resumeDecision?: { call_id: string; approved: boolean }
+	async function consumeStream(
+		stream: AsyncIterable<{
+			type: AIChatEventType;
+			conversationId: string;
+			title: string;
+			text: string;
+			callId: string;
+			name: string;
+			toolTitle: string;
+			argumentsJson: string;
+			result: string;
+			isError: boolean;
+			mutated: boolean;
+			destructive: boolean;
+			capability: string;
+			durationMs: bigint;
+			pendingApprovals: PendingAIToolApproval[];
+			status: string;
+			message: string;
+		}>,
+		assistantEntry: UIChatEntry
 	) {
-		if (streaming) return;
-		streaming = true;
-		streamStartedAt = Date.now();
-		assistantEntry.activity = resumeDecision
-			? resumeDecision.approved
-				? 'Running approved action…'
-				: 'Updating assistant…'
-			: 'Connecting…';
-		abortController = new AbortController();
-
 		let anyMutated = false;
-		let segText = '';
-		let segThinking = '';
+		let pendingText = '';
+		let pendingThinking = '';
+		let flushTimer: ReturnType<typeof setTimeout> | null = null;
 		let thinkingSegmentStart: number | null = null;
 
+		const flushDeltas = () => {
+			if (flushTimer !== null) {
+				clearTimeout(flushTimer);
+				flushTimer = null;
+			}
+			if (pendingThinking) {
+				assistantEntry.thinking = (assistantEntry.thinking ?? '') + pendingThinking;
+				pendingThinking = '';
+			}
+			if (pendingText) {
+				assistantEntry.content += pendingText;
+				pendingText = '';
+			}
+		};
+
+		const scheduleFlush = () => {
+			if (flushTimer !== null) return;
+			flushTimer = setTimeout(flushDeltas, STREAM_FLUSH_MS);
+		};
+
 		const finishThinking = () => {
+			flushDeltas();
 			if (thinkingSegmentStart !== null) {
 				assistantEntry.thinkingMs =
 					(assistantEntry.thinkingMs ?? 0) + (Date.now() - thinkingSegmentStart);
@@ -313,86 +338,80 @@ function createAIChatStore() {
 			assistantEntry.thinkingActive = false;
 		};
 
-		const flushSegmentToWire = (toolCalls?: AIToolCallWire[]) => {
-			if (!segText && !segThinking && (!toolCalls || toolCalls.length === 0)) return;
-			conv.wireMessages.push({
-				role: 'assistant',
-				content: segText,
-				thinking: segThinking || undefined,
-				tool_calls: toolCalls && toolCalls.length > 0 ? toolCalls : undefined
-			});
-			segText = '';
-			segThinking = '';
-		};
-
 		try {
-			const req = buildProtoChatRequest(conv.wireMessages, resumeDecision);
-			const stream = rpcClient.ai.chat(req, {
-				signal: abortController.signal,
-				headers: silentCallOptions.headers
-			});
-
 			for await (const ev of stream) {
 				switch (ev.type) {
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_KEEPALIVE:
 						break;
+					case AIChatEventType.AI_CHAT_EVENT_TYPE_CONVERSATION: {
+						if (ev.conversationId) {
+							activeId = ev.conversationId;
+							const exists = conversations.some((c) => c.id === ev.conversationId);
+							if (!exists) {
+								conversations = [
+									{
+										id: ev.conversationId,
+										title: ev.title || 'New chat',
+										updatedAt: Date.now(),
+										pendingApprovalCount: 0
+									},
+									...conversations
+								];
+							}
+						}
+						break;
+					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_STATUS: {
 						assistantEntry.activity = ev.message || 'Thinking…';
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_THINKING_DELTA: {
-						const t = ev.text;
 						if (thinkingSegmentStart === null) {
 							thinkingSegmentStart = Date.now();
 						}
 						assistantEntry.thinkingActive = true;
 						assistantEntry.activity = 'Thinking…';
-						segThinking += t;
-						assistantEntry.thinking = (assistantEntry.thinking ?? '') + t;
+						pendingThinking += ev.text;
+						scheduleFlush();
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_TEXT_DELTA: {
-						finishThinking();
+						if (thinkingSegmentStart !== null) {
+							finishThinking();
+						}
 						assistantEntry.activity = 'Writing response…';
-						const t = ev.text;
-						segText += t;
-						assistantEntry.content += t;
-						break;
-					}
-					case AIChatEventType.AI_CHAT_EVENT_TYPE_ASSISTANT_TURN: {
-						finishThinking();
-						const wireCalls: AIToolCallWire[] = ev.toolCalls.map((tc) => ({
-							id: tc.id,
-							name: tc.name,
-							arguments: parseJsonOrRaw(tc.argumentsJson) ?? {},
-							extra_content: parseJsonOrRaw(tc.extraContentJson)
-						}));
-						flushSegmentToWire(wireCalls);
+						pendingText += ev.text;
+						scheduleFlush();
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_APPROVAL_REQUIRED: {
 						finishThinking();
 						assistantEntry.activity = undefined;
-						const callId = ev.callId || uid();
-						const existing = assistantEntry.tools.find((t) => t.callId === callId);
-						if (existing) {
-							existing.status = 'awaiting_approval';
-							existing.destructive = true;
-						} else {
-							assistantEntry.tools.push({
-								callId,
-								name: ev.name || 'tool',
-								title: ev.title || ev.name || 'Destructive action',
-								arguments: formatArgs(ev.argumentsJson),
-								status: 'awaiting_approval',
-								destructive: true
-							});
+						for (const p of ev.pendingApprovals) {
+							const existing = assistantEntry.tools.find((t) => t.callId === p.callId);
+							if (existing) {
+								existing.approvalId = p.approvalId;
+								existing.status = 'awaiting_approval';
+								existing.destructive = p.destructive;
+								existing.capability = p.capability;
+							} else {
+								assistantEntry.tools.push({
+									callId: p.callId,
+									approvalId: p.approvalId,
+									name: p.name || 'tool',
+									title: p.title || p.name || 'Action',
+									arguments: formatArgs(p.argumentsJson),
+									capability: p.capability,
+									status: 'awaiting_approval',
+									destructive: p.destructive
+								});
+							}
 						}
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_TOOL_START: {
 						finishThinking();
-						const title = ev.title || ev.name || 'Tool';
+						const title = ev.toolTitle || ev.name || 'Tool';
 						assistantEntry.activity = `Running ${title}…`;
 						const callId = ev.callId || uid();
 						const existing = assistantEntry.tools.find((t) => t.callId === callId);
@@ -404,6 +423,7 @@ function createAIChatStore() {
 								name: ev.name || 'tool',
 								title,
 								arguments: formatArgs(ev.argumentsJson),
+								capability: ev.capability,
 								status: 'running',
 								destructive: ev.destructive
 							});
@@ -411,51 +431,44 @@ function createAIChatStore() {
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_TOOL_RESULT: {
+						flushDeltas();
 						const callId = ev.callId;
 						const existing = assistantEntry.tools.find((t) => t.callId === callId);
-						const cancelled =
-							ev.isError && ev.result === 'Tool execution was cancelled by the user.';
+						const declined =
+							ev.isError &&
+							(ev.result.includes('declined by the user') || ev.result.includes('cancelled'));
 						const durationMs = Number(ev.durationMs);
 						if (existing) {
-							existing.status = cancelled ? 'cancelled' : ev.isError ? 'error' : 'completed';
+							existing.status = declined ? 'cancelled' : ev.isError ? 'error' : 'completed';
 							existing.result = ev.result;
 							existing.isError = ev.isError;
-							existing.durationMs = durationMs;
+							existing.durationMs = durationMs || undefined;
 						} else {
 							assistantEntry.tools.push({
 								callId,
 								name: ev.name || 'tool',
-								title: ev.title || ev.name || 'Tool',
+								title: ev.toolTitle || ev.name || 'Tool',
 								arguments: '{}',
-								status: cancelled ? 'cancelled' : ev.isError ? 'error' : 'completed',
+								capability: ev.capability,
+								status: declined ? 'cancelled' : ev.isError ? 'error' : 'completed',
 								result: ev.result,
 								isError: ev.isError,
 								destructive: ev.destructive,
-								durationMs
+								durationMs: durationMs || undefined
 							});
 						}
-
-						conv.wireMessages.push({
-							role: 'tool',
-							tool_call_id: callId,
-							tool_name: ev.name,
-							content: ev.result,
-							is_error: ev.isError
-						});
-
 						if (ev.mutated) {
 							anyMutated = true;
 						}
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_ERROR: {
+						flushDeltas();
 						assistantEntry.error = ev.message || 'An unexpected AI error occurred.';
 						break;
 					}
 					case AIChatEventType.AI_CHAT_EVENT_TYPE_DONE: {
-						if (ev.status !== 'awaiting_approval') {
-							flushSegmentToWire();
-						}
+						flushDeltas();
 						if (ev.status === 'max_steps' && ev.message) {
 							assistantEntry.error = ev.message;
 						}
@@ -466,12 +479,11 @@ function createAIChatStore() {
 
 			finishThinking();
 			assistantEntry.activity = undefined;
-			flushSegmentToWire();
-			touchConversation(conv);
 
 			if (anyMutated) {
 				Promise.allSettled([serversStore.fetchServers(true, true), runPageRefreshers()]);
 			}
+			await refreshConversationList();
 		} catch (err) {
 			finishThinking();
 			assistantEntry.activity = undefined;
@@ -479,19 +491,18 @@ function createAIChatStore() {
 				(err instanceof DOMException && err.name === 'AbortError') ||
 				abortController?.signal.aborted === true;
 			if (isAbort) {
-				flushSegmentToWire();
 				for (const t of assistantEntry.tools) {
 					if (t.status === 'running') {
 						t.status = 'cancelled';
 						t.result = 'Stopped by user.';
 					}
 				}
-				touchConversation(conv);
 			} else {
 				assistantEntry.error = rpcErrorMessage(err, 'Stream connection failed.');
-				touchConversation(conv);
 			}
+			await refreshConversationList();
 		} finally {
+			flushDeltas();
 			finishThinking();
 			assistantEntry.activity = undefined;
 			streaming = false;
@@ -525,8 +536,11 @@ function createAIChatStore() {
 		get activeId() {
 			return activeId;
 		},
-		get activeConversation(): AIConversation | null {
-			return conversations.find((c) => c.id === activeId) ?? null;
+		get entries() {
+			return entries;
+		},
+		get loadingConversation() {
+			return loadingConversation;
 		},
 		get streaming() {
 			return streaming;
@@ -534,10 +548,19 @@ function createAIChatStore() {
 		get streamStartedAt() {
 			return streamStartedAt;
 		},
+		get pendingApprovals(): AIToolExecution[] {
+			const pending: AIToolExecution[] = [];
+			for (const entry of entries) {
+				for (const t of entry.tools) {
+					if (t.status === 'awaiting_approval' && t.approvalId) {
+						pending.push(t);
+					}
+				}
+			}
+			return pending;
+		},
 		get hasPendingApproval(): boolean {
-			const conv = conversations.find((c) => c.id === activeId);
-			if (!conv) return false;
-			return conv.entries.some((e) => e.tools.some((t) => t.status === 'awaiting_approval'));
+			return this.pendingApprovals.length > 0;
 		},
 		setOpen(next: boolean) {
 			open = next;
@@ -551,12 +574,19 @@ function createAIChatStore() {
 			width = Math.max(340, Math.min(680, Math.round(next)));
 			saveUIPrefs();
 		},
-		syncUser(userId: string | null | undefined) {
+		async syncUser(userId: string | null | undefined) {
 			const nextKey = userId ? `user_${userId}` : 'guest';
 			if (nextKey === loadedUserKey) return;
 			loadedUserKey = nextKey;
 			this.stop();
-			loadUserConversations(nextKey);
+			conversations = [];
+			activeId = null;
+			entries = [];
+			if (!userId) return;
+			await refreshConversationList();
+			if (conversations.length > 0) {
+				await loadConversation(conversations[0].id);
+			}
 		},
 		async refreshStatus() {
 			try {
@@ -569,37 +599,44 @@ function createAIChatStore() {
 		},
 		newChat() {
 			if (streaming) this.stop();
-			const fresh: AIConversation = {
-				id: uid(),
-				title: 'New chat',
-				updatedAt: Date.now(),
-				entries: [],
-				wireMessages: []
-			};
-			conversations = [fresh, ...conversations].slice(0, MAX_CONVERSATIONS);
-			activeId = fresh.id;
-			saveUserConversations();
+			activeId = null;
+			entries = [];
 		},
-		selectConversation(id: string) {
+		async selectConversation(id: string) {
 			if (streaming) this.stop();
-			if (conversations.some((c) => c.id === id)) {
-				activeId = id;
-				saveUserConversations();
-			}
+			if (id === activeId) return;
+			await loadConversation(id);
 		},
-		deleteConversation(id: string) {
+		async deleteConversation(id: string) {
 			if (streaming && activeId === id) this.stop();
+			try {
+				await rpcClient.ai.deleteConversation(
+					create(DeleteAIConversationRequestSchema, { conversationId: id }),
+					silentCallOptions
+				);
+			} catch {
+				// Ignore if already deleted
+			}
 			conversations = conversations.filter((c) => c.id !== id);
 			if (activeId === id) {
-				activeId = conversations[0]?.id ?? null;
+				if (conversations.length > 0) {
+					await loadConversation(conversations[0].id);
+				} else {
+					activeId = null;
+					entries = [];
+				}
 			}
-			saveUserConversations();
 		},
-		clearAll() {
+		async clearAll() {
 			if (streaming) this.stop();
+			try {
+				await rpcClient.ai.clearConversations({}, silentCallOptions);
+			} catch {
+				// Ignore errors
+			}
 			conversations = [];
 			activeId = null;
-			saveUserConversations();
+			entries = [];
 		},
 		stop() {
 			if (abortController) {
@@ -611,55 +648,88 @@ function createAIChatStore() {
 			const trimmed = text.trim();
 			if (!trimmed || streaming) return;
 
-			const conv = ensureActiveConversation();
-			if (conv.entries.length === 0) {
-				conv.title = makeTitle(trimmed);
-			}
+			streaming = true;
+			streamStartedAt = Date.now();
+			abortController = new AbortController();
 
-			conv.entries.push({
+			entries.push({
 				id: uid(),
 				role: 'user',
 				content: trimmed,
 				tools: [],
 				createdAt: Date.now()
 			});
-			conv.wireMessages.push({
-				role: 'user',
-				content: trimmed
-			});
-
-			const assistantEntry: UIChatEntry = {
+			entries.push({
 				id: uid(),
 				role: 'assistant',
 				content: '',
+				activity: 'Connecting…',
 				tools: [],
 				createdAt: Date.now()
-			};
-			conv.entries.push(assistantEntry);
-			touchConversation(conv);
+			});
+			const reactiveAssistant = entries[entries.length - 1];
 
-			const reactiveConv = conversations.find((c) => c.id === conv.id)!;
-			const reactiveAssistant = reactiveConv.entries[reactiveConv.entries.length - 1];
-			await runStream(reactiveConv, reactiveAssistant);
+			const req = create(SendAIMessageRequestSchema, {
+				conversationId: activeId ?? '',
+				message: trimmed,
+				context: buildProtoPageContext()
+			});
+
+			const stream = rpcClient.ai.sendMessage(req, {
+				signal: abortController.signal,
+				headers: silentCallOptions.headers
+			});
+
+			await consumeStream(stream, reactiveAssistant);
 		},
-		async respondToApproval(callId: string, approved: boolean) {
-			if (streaming) return;
-			const conv = conversations.find((c) => c.id === activeId);
-			if (!conv) return;
+		async respondToApprovals(decisions: Array<{ approvalId: string; approved: boolean }>) {
+			if (streaming || !activeId || decisions.length === 0) return;
 
 			let targetEntry: UIChatEntry | undefined;
-			for (let i = conv.entries.length - 1; i >= 0; i--) {
-				const e = conv.entries[i];
-				const tool = e.tools.find((t) => t.callId === callId && t.status === 'awaiting_approval');
-				if (tool) {
-					targetEntry = e;
-					tool.status = approved ? 'running' : 'cancelled';
-					break;
+			const decisionMap = new Map(decisions.map((d) => [d.approvalId, d.approved]));
+			for (let i = entries.length - 1; i >= 0; i--) {
+				const e = entries[i];
+				for (const t of e.tools) {
+					if (t.approvalId && decisionMap.has(t.approvalId) && t.status === 'awaiting_approval') {
+						targetEntry = e;
+						t.status = decisionMap.get(t.approvalId) ? 'running' : 'cancelled';
+					}
 				}
 			}
 			if (!targetEntry) return;
 
-			await runStream(conv, targetEntry, { call_id: callId, approved });
+			streaming = true;
+			streamStartedAt = Date.now();
+			targetEntry.activity = decisions.some((d) => d.approved)
+				? 'Running approved actions…'
+				: 'Updating assistant…';
+			abortController = new AbortController();
+
+			const req = create(ResolveAIToolApprovalsRequestSchema, {
+				conversationId: activeId,
+				decisions: decisions.map((d) =>
+					create(AIToolApprovalDecisionSchema, {
+						approvalId: d.approvalId,
+						approved: d.approved
+					})
+				),
+				context: buildProtoPageContext()
+			});
+
+			const stream = rpcClient.ai.resolveToolApprovals(req, {
+				signal: abortController.signal,
+				headers: silentCallOptions.headers
+			});
+
+			await consumeStream(stream, targetEntry);
+		},
+		async respondToApproval(approvalId: string, approved: boolean) {
+			await this.respondToApprovals([{ approvalId, approved }]);
+		},
+		async respondToAllPendingApprovals(approved: boolean) {
+			const pending = this.pendingApprovals;
+			if (pending.length === 0) return;
+			await this.respondToApprovals(pending.map((t) => ({ approvalId: t.approvalId!, approved })));
 		}
 	};
 }

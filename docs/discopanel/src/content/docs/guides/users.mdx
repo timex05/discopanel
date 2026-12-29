@@ -12,7 +12,7 @@ DiscoPanel is multi-user. Accounts live in **Settings > Users**, permissions in 
 | Role | What it can do |
 |---|---|
 | `admin` | Everything. Can't be edited or deleted. |
-| `user` | Browse servers, files, tasks, modules and modpacks; start, stop and restart servers; send console commands. Can't create, change or delete anything, and can't see users, roles or settings. New accounts get this role by default. |
+| `user` | Browse servers, files, tasks, modules, and modpacks; start, stop, and restart servers; send console commands; open [DiscoAI](/guides/ai/) in read-only mode (`DiscoAI: Read`). Cannot create, change, or delete resources, and cannot see users, roles, or settings. New accounts get this role by default. |
 | `anonymous` | The same browsing, minus start/stop and commands. Only matters if you enable anonymous access in Settings > Auth. |
 | `module`, `doctor`, `bot` | Internal roles for module containers. Leave them alone. |
 
@@ -39,8 +39,10 @@ Create a role in **Settings > Roles**, then click **Edit** in its Permissions co
 
 The editor has two sections:
 
-- **Global permissions** - a grid of resources (servers, files, tasks, modules, ...) against actions (read, create, update, delete, start, stop, restart, command). A checked cell applies everywhere.
-- **Scoped permissions** - the same actions granted on individual objects. This is how you make a role that can only manage one server: grant its actions on that server alone.
+- **Global permissions**: a grid of resources (servers, files, tasks, modules, DiscoAI, and more) against actions (read, create, update, delete, start, stop, restart, command, plus write and execute for DiscoAI). A checked cell applies everywhere.
+- **Scoped permissions**: the same actions granted on individual objects. This is how you make a role that can only manage one server: grant its actions on that server alone.
+
+For [DiscoAI](/guides/ai/), administrators control three separate capabilities: `Read` (open the sidebar, chat, and run read-only tools), `Write` (propose file, property, mod, server, and API mutations), and `Execute` (propose console commands, server start/stop/restart actions, and task triggers). DiscoAI always enforces the intersection of these capabilities with the user's regular panel permissions, and every mutating or execution tool still requires explicit approval in chat.
 
 One thing to know about scoped-only roles: the server list itself is a global read. A role that can only see one specific server still needs global `servers: read` to have the list render, and it will see the other servers' names there. Scoped grants control what they can do, not what the list shows.
 
@@ -54,6 +56,7 @@ Some settings reach past a container onto the host, so they need administrator r
 - **Volume mounts** on servers, modules and module templates that mount a named Docker volume, or bind a host path outside the server's own data directory.
 - Command overrides on modules, and the `security_opt` and command defaults of module templates.
 - [Webhooks](/guides/tasks/#where-a-webhook-can-point) that point at the panel host itself.
+- [DiscoAI](/guides/ai/) global provider configuration, endpoints, models, and read-only mode in **Settings > DiscoAI**. Identity, API token, password, user, role, and AI-configuration mutations are permanently blocked from both DiscoAI and `/mcp` and remain manual WebUI or direct API operations.
 
 Everyone else can bind paths inside the server's own directory, or use the `{{server.data_path}}` and `{{module.data_path}}` aliases (optionally followed by a sub path that stays inside them). Module templates have no server directory, so there the aliases are the only option. Values that are already saved are not checked again, so other users can still edit the rest of a server or module an administrator set up.
 

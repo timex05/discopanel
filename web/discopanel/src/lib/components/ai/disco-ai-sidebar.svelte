@@ -47,10 +47,10 @@
 	const expandedThinking = new SvelteSet<string>();
 	const collapsedThinking = new SvelteSet<string>();
 
-	let activeConv = $derived(aiChat.activeConversation);
-	let entries = $derived(activeConv?.entries ?? []);
+	let entries = $derived(aiChat.entries);
 	let status = $derived(aiChat.status);
 	let starterPrompts = $derived(aiContext.starterPrompts);
+	let pendingApprovals = $derived(aiChat.pendingApprovals);
 	let pendingApproval = $derived(aiChat.hasPendingApproval);
 
 	// Live elapsed timer while DiscoAI is actively thinking or calling tools
@@ -276,7 +276,7 @@
 						<h2 class="truncate font-mono text-sm font-bold tracking-tight">
 							disco<span class="text-[#e05fc0]">ai</span>
 						</h2>
-						{#if status?.readOnly}
+						{#if status?.readOnly || (!status?.canWrite && !status?.canExecute)}
 							<Badge variant="outline" class="h-4.5 gap-0.5 px-1.5 text-[10px]">
 								<Lock class="size-2.5" />
 								Read-only
@@ -472,19 +472,60 @@
 									</div>
 								{/if}
 
-								<!-- Tool executions & destructive confirmation cards -->
+								<!-- Tool executions & server-tracked approval cards -->
 								{#if entry.tools.length > 0}
+									{@const entryPending = entry.tools.filter(
+										(t) => t.status === 'awaiting_approval' && t.approvalId
+									)}
 									<div class="space-y-1.5">
+										{#if entryPending.length > 1}
+											<div
+												class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-2 text-xs"
+											>
+												<span class="font-medium text-foreground">
+													{entryPending.length} pending actions require approval
+												</span>
+												<div class="flex items-center gap-1.5">
+													<Button
+														size="sm"
+														variant="default"
+														class="h-6 px-2 text-[11px]"
+														disabled={aiChat.streaming}
+														onclick={() => aiChat.respondToAllPendingApprovals(true)}
+													>
+														Approve all
+													</Button>
+													<Button
+														size="sm"
+														variant="outline"
+														class="h-6 px-2 text-[11px]"
+														disabled={aiChat.streaming}
+														onclick={() => aiChat.respondToAllPendingApprovals(false)}
+													>
+														Decline all
+													</Button>
+												</div>
+											</div>
+										{/if}
 										{#each entry.tools as tool (tool.callId)}
-											{#if tool.status === 'awaiting_approval'}
+											{#if tool.status === 'awaiting_approval' && tool.approvalId}
 												<div
 													class="rounded-xl border border-status-warn/40 bg-status-warn/8 p-3 text-xs shadow-xs"
 												>
 													<div class="flex items-start gap-2">
 														<ShieldAlert class="mt-0.5 size-4 shrink-0 text-status-warn" />
 														<div class="min-w-0 flex-1">
-															<div class="font-semibold text-foreground">
-																Confirm destructive action
+															<div class="flex flex-wrap items-center gap-1.5">
+																<span class="font-semibold text-foreground">
+																	{tool.destructive
+																		? 'Confirm destructive action'
+																		: 'Approval required'}
+																</span>
+																{#if tool.capability}
+																	<Badge variant="outline" class="h-4 px-1.5 text-[10px] uppercase">
+																		AI {tool.capability}
+																	</Badge>
+																{/if}
 															</div>
 															<p class="mt-0.5 text-[11px] text-muted-foreground">
 																<span class="font-medium text-foreground">{tool.title}</span>
@@ -498,10 +539,10 @@
 															<div class="mt-2.5 flex items-center gap-2">
 																<Button
 																	size="sm"
-																	variant="destructive"
+																	variant={tool.destructive ? 'destructive' : 'default'}
 																	class="h-7 px-2.5 text-xs"
 																	disabled={aiChat.streaming}
-																	onclick={() => aiChat.respondToApproval(tool.callId, true)}
+																	onclick={() => aiChat.respondToApproval(tool.approvalId!, true)}
 																>
 																	Approve &amp; Run
 																</Button>
@@ -510,9 +551,9 @@
 																	variant="outline"
 																	class="h-7 px-2.5 text-xs"
 																	disabled={aiChat.streaming}
-																	onclick={() => aiChat.respondToApproval(tool.callId, false)}
+																	onclick={() => aiChat.respondToApproval(tool.approvalId!, false)}
 																>
-																	Cancel
+																	Decline
 																</Button>
 															</div>
 														</div>
@@ -674,7 +715,7 @@
 					rows={1}
 					disabled={!aiChat.configured || pendingApproval}
 					placeholder={pendingApproval
-						? 'Approve or cancel the pending action above…'
+						? `Review ${pendingApprovals.length} pending action${pendingApprovals.length === 1 ? '' : 's'} above…`
 						: 'Ask DiscoAI anything about your servers…'}
 					onkeydown={handleKeydown}
 					class="max-h-36 min-h-10 flex-1 resize-none bg-background py-2.5 text-xs leading-tight"

@@ -74,10 +74,16 @@ claude mcp add --transport http discopanel https://panel.example.com/mcp \
 MCP calls dispatch in-process through DiscoPanel's ConnectRPC handler pipeline. Every call runs through the same authentication, Casbin RBAC, object-scope checks, audit logging, and `protogorm.Scrub` response redaction as direct RPC requests.
 
 - **Per-caller tool filtering:** `tools/list` and `api_list_operations` only include tools and RPCs that the caller's roles can invoke. A role scoped to one server can still call `get_server` on that server and gets `permission_denied` on every other server.
-- **Safety tiers:** Every RPC in `discopanel.v1` belongs to one of three tiers, reflected in MCP `ToolAnnotations` (`readOnlyHint` and `destructiveHint`):
+- **Safety tiers:** Every allowed RPC in `discopanel.v1` belongs to one of three tiers, reflected in MCP `ToolAnnotations` (`readOnlyHint` and `destructiveHint`):
   - `read`: Read-only RPCs (`ACTION_TYPE_READ` and read-only session or public lookups).
-  - `write`: Non-destructive mutations (`CREATE`, `UPDATE`, `START`, `STOP`, `RESTART`, `COMMAND`, login, password change, token creation).
-  - `destructive`: All `DELETE` RPCs plus `ServerService.RecreateServer`, `ServerService.RestoreBackup`, `ServerService.ClearServerLogs`, `ModuleService.RecreateModule`, `AuthService.DeleteAPIToken`, and `AuthService.UseRecoveryKey`.
+  - `write`: Non-destructive mutations (`CREATE`, `UPDATE`, `START`, `STOP`, `RESTART`, `COMMAND`).
+  - `destructive`: All `DELETE` RPCs plus `ServerService.RecreateServer`, `ServerService.RestoreBackup`, `ServerService.ClearServerLogs`, and `ModuleService.RecreateModule`.
+- **Hard denylist:** Identity, credential, role, and AI-configuration mutations are permanently excluded from both `/mcp` and DiscoAI so indirect prompt injection in logs or files cannot mint API tokens, change passwords, escalate roles, or redirect AI settings:
+  - `AIService`: `UpdateAIConfig`, `TestAIConnection`, `ListAIModels`, `ListConversations`, `GetConversation`, `DeleteConversation`, `ClearConversations`
+  - `AuthService`: `Login`, `Logout`, `Register`, `ChangePassword`, `UpdateAuthSettings`, `CreateInvite`, `DeleteInvite`, `CreateAPIToken`, `DeleteAPIToken`, `UseRecoveryKey`
+  - `UserService`: `CreateUser`, `UpdateUser`, `DeleteUser`
+  - `RoleService`: `CreateRole`, `UpdateRole`, `DeleteRole`, `UpdatePermissions`
+- **Audit provenance:** In-process calls from `/mcp` record `mcp:<username>` in the server activity ledger (`discoai:<username>` for DiscoAI).
 - **Read-only mode:** Set `mcp.read_only: true` (`DISCOPANEL_MCP_READ_ONLY=true`) to omit all write and destructive tools from `tools/list` and reject mutating calls. Note that `FileService.ListHostFiles` requires `settings:update`, so it classifies as `write` and stays blocked in read-only mode.
 - **Origin check:** Requests without an `Origin` header (standard CLI and desktop MCP clients) are allowed. Requests with an `Origin` header must match the panel's own origin or an entry in `mcp.allowed_origins`; other origins receive HTTP `403 Forbidden`.
 
@@ -105,7 +111,7 @@ Notes on curated tools:
 
 ### Full API tools
 
-All 14 `discopanel.v1` services (including users, roles, invites, auth settings, API tokens, global settings, proxy listeners, module templates, support bundles, Minecraft version catalogs, and chunked uploads) are reachable through five discovery and invocation tools:
+All `discopanel.v1` services (including servers, files, properties, mods, modpacks, tasks, modules, proxy listeners, module templates, support bundles, Minecraft version catalogs, chunked uploads, and read-only user, role, invite, auth, and token lookups) are reachable through five discovery and invocation tools. Identity, credential, role, and AI-configuration mutations are permanently excluded from the catalog by the hard denylist.
 
 | Tool | Tier | Purpose |
 |---|---|---|
@@ -117,9 +123,9 @@ All 14 `discopanel.v1` services (including users, roles, invites, auth settings,
 
 Typical workflow for an endpoint without a curated tool:
 
-1. Call `api_list_operations` with `{"service": "RoleService"}`.
-2. Call `api_describe_operation` with `{"operation": "RoleService.CreateRole"}` to inspect the JSON schema.
-3. Call `api_call_write` with `{"operation": "RoleService.CreateRole", "params": { ... }}`.
+1. Call `api_list_operations` with `{"service": "ProxyService"}`.
+2. Call `api_describe_operation` with `{"operation": "ProxyService.CreateProxyListener"}` to inspect the JSON schema.
+3. Call `api_call_write` with `{"operation": "ProxyService.CreateProxyListener", "params": { ... }}`.
 
 Raw JSON responses from `api_call_*` are truncated at 512 KiB with a notice if a payload exceeds the limit.
 

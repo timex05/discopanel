@@ -119,13 +119,25 @@ mcp:
 # DiscoAI WebUI assistant configuration (can also be managed in Settings > DiscoAI)
 ai:
   enabled: false # Enable the DiscoAI sidebar assistant in the WebUI
-  provider: "openai" # "openai" (OpenAI-compatible: OpenAI, OpenRouter, Ollama, LiteLLM, vLLM) or "anthropic"
+  provider: "openai" # Wire protocol: "openai", "anthropic", "gemini", or "ollama"
   base_url: "https://api.openai.com/v1" # Provider API base URL
-  api_key: "" # Provider API key (optional for local Ollama/vLLM endpoints)
+  api_key: "" # Provider API key (when set via config/env, WebUI cannot overwrite it in SQLite)
   model: "gpt-4o-mini" # Default model ID
   system_prompt: "" # Optional extra instructions appended to DiscoAI's system prompt
-  max_steps: 12 # Maximum tool-calling iterations per message (1-25)
+  max_steps: 12 # Maximum tool-calling iterations per turn (1-25)
+  max_tokens: 8192 # Maximum output tokens per model response (256-131072)
   read_only: false # Restrict DiscoAI to read-only MCP tools globally
+  allow_private_endpoints: false # Allow loopback and private LAN provider URLs (e.g. local Ollama)
+  max_conversations_per_user: 50 # Maximum stored conversations per user before oldest are pruned
+  approval_ttl_seconds: 600 # Expiration timeout in seconds for pending tool approvals
+  stream_idle_timeout_seconds: 90 # Maximum idle seconds waiting for the next provider stream chunk
+  tool_timeout_seconds: 30 # Default timeout in seconds for a single tool invocation
+  long_tool_timeout_seconds: 120 # Timeout in seconds for slow operations (install_mod, create_server, backups)
+  turn_timeout_seconds: 300 # Maximum total duration in seconds for one streaming turn
+  max_concurrent_per_user: 1 # Maximum active DiscoAI streams per user
+  max_concurrent_global: 8 # Maximum active DiscoAI streams across all users
+  rate_limit_turns: 20 # Maximum user-initiated turns per rate-limit window
+  rate_limit_window_seconds: 600 # Rate-limit sliding window duration in seconds
 
 # Minecraft routing
 proxy:

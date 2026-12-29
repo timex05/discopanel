@@ -13,6 +13,7 @@ import (
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/pkg/config"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func mustOK(t *testing.T, err error) {
@@ -57,13 +58,35 @@ func TestScrubDatabaseCopy(t *testing.T) {
 			Headers: map[string]string{"Authorization": "Bearer-auth-xyz", "X-Custom": "hdr-val"},
 		},
 	}))
+	mustOK(t, store.UpdateSystemSetting(ctx, &v1.SystemSetting{
+		Key:   "ai.api_key",
+		Value: "sk-live-super-secret-ai-key-9999",
+	}))
+	now := timestamppb.Now()
+	mustOK(t, store.CreateAIConversation(ctx, &v1.AIConversation{
+		Id: "conv-1", UserId: "usr-1", Title: "Private AI Transcript", CreatedAt: now, UpdatedAt: now,
+	}))
+	mustOK(t, store.CreateAIMessage(ctx, &v1.AIMessage{
+		Id: "msg-1", ConversationId: "conv-1", UserId: "usr-1", Seq: 1, Role: "user",
+		Content: "secret-chat-transcript-content", CreatedAt: now,
+	}))
+	mustOK(t, store.CreateAIToolApproval(ctx, &v1.AIToolApproval{
+		Id: "app-1", ConversationId: "conv-1", UserId: "usr-1", AssistantMessageId: "msg-1",
+		ToolCallId: "call-1", ToolName: "write_file", ToolTitle: "Write File",
+		ArgumentsJson: `{"content":"secret-approval-arg"}`, Capability: "write", Status: "pending",
+		ExpiresAt: now, CreatedAt: now,
+	}))
 	mustOK(t, store.Close())
 
 	mustOK(t, scrubDatabaseCopy(dbPath))
 
 	raw, err := os.ReadFile(dbPath)
 	mustOK(t, err)
-	for _, s := range []string{"super-secret-pem", "discord-tok-secret", "s3cr3t-env", "hmac-secret-val", "Bearer-auth-xyz", "user:pass", "webhook-tok-999"} {
+	for _, s := range []string{
+		"super-secret-pem", "discord-tok-secret", "s3cr3t-env", "hmac-secret-val",
+		"Bearer-auth-xyz", "user:pass", "webhook-tok-999",
+		"sk-live-super-secret-ai-key-9999", "secret-chat-transcript-content", "secret-approval-arg",
+	} {
 		if bytes.Contains(raw, []byte(s)) {
 			t.Errorf("scrubbed database still contains %q", s)
 		}

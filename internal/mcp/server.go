@@ -80,9 +80,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := withCaller(r.Context(), Caller{
-		User:       user,
-		AuthHeader: authHeader,
-		RemoteAddr: r.RemoteAddr,
+		User:         user,
+		AuthHeader:   authHeader,
+		RemoteAddr:   r.RemoteAddr,
+		SourcePrefix: "mcp",
 	})
 	s.handler.ServeHTTP(w, r.WithContext(ctx))
 }
@@ -105,9 +106,14 @@ func (s *Server) serverForRequest(r *http.Request) *sdkmcp.Server {
 		Instructions: "DiscoPanel Minecraft server management MCP server. Use curated tools for common server, console, file, property, mod, task, module, diagnostic, and proxy tasks. For any other DiscoPanel API endpoint (including users, roles, invites, auth settings, API tokens, proxy listeners, module templates, support bundles, and uploads), use api_list_operations, api_describe_operation, and api_call_read/api_call_write/api_call_destructive.",
 	})
 
-	registerCuratedTools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, s.readOnly)
+	caps := CapabilitySet{
+		Read:    true,
+		Write:   !s.readOnly,
+		Execute: !s.readOnly,
+	}
+	registerCuratedTools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, caps)
 	registerDocTools(mcpServer)
-	registerAPITools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, s.readOnly)
+	registerAPITools(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User, caps)
 	registerResources(mcpServer, s.catalog, s.invoker, s.enforcer, caller.User)
 	return mcpServer
 }

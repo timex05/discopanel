@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,15 +20,19 @@ import (
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 )
 
-// Manager coordinates DiscoAI configuration, LLM providers, MCP sessions, and ConnectRPC chat streaming.
+// Manager coordinates DiscoAI configuration, conversations, approvals, LLM providers, MCP sessions, and streaming.
 type Manager struct {
-	settings    *SettingsStore
-	bridge      *mcp.Bridge
-	authManager *auth.Manager
-	enforcer    *rbac.Enforcer
-	log         *logger.Logger
-	httpClient  *http.Client
-	newProvider func(Settings) (Provider, error)
+	store           *storage.Store
+	settings        *SettingsStore
+	convs           *ConversationStore
+	limiter         *GuardrailLimiter
+	bridge          *mcp.Bridge
+	authManager     *auth.Manager
+	enforcer        *rbac.Enforcer
+	log             *logger.Logger
+	sharedTransport http.RoundTripper
+	httpClient      *http.Client // optional override for tests
+	newProvider     func(Settings) (Provider, error)
 }
 
 // NewManager creates a DiscoAI manager wired to storage, config defaults, MCP bridge, auth, and RBAC.
@@ -42,14 +45,22 @@ func NewManager(
 	log *logger.Logger,
 ) *Manager {
 	m := &Manager{
-		settings:    NewSettingsStore(store, cfg),
-		bridge:      bridge,
-		authManager: authManager,
-		enforcer:    enforcer,
-		log:         log,
+		store:           store,
+		settings:        NewSettingsStore(store, cfg),
+		convs:           NewConversationStore(store),
+		limiter:         NewGuardrailLimiter(),
+		bridge:          bridge,
+		authManager:     authManager,
+		enforcer:        enforcer,
+		log:             log,
+		sharedTransport: newSharedGuardedTransport(),
 	}
 	m.newProvider = func(s Settings) (Provider, error) {
-		return NewProvider(s, m.httpClient)
+		client := m.httpClient
+		if client == nil {
+			client = newGuardedHTTPClient(m.sharedTransport, s.AllowPrivateEndpoints)
+		}
+		return NewProvider(s, client)
 	}
 	return m
 }
@@ -64,13 +75,46 @@ func (m *Manager) UpdateSettings(ctx context.Context, patch ConfigPatch) (Settin
 	return m.settings.Update(ctx, patch)
 }
 
-// CanUse reports whether the given user has RBAC permission to use DiscoAI.
+// Capabilities resolves the effective AI Read, AI Write, and AI Execute permissions for user under cfg.
+func (m *Manager) Capabilities(user *v1.User, cfg Settings) mcp.CapabilitySet {
+	if user == nil || m.enforcer == nil {
+		return mcp.CapabilitySet{}
+	}
+	canRead, err := m.enforcer.Enforce(user.Roles, optionsv1.ResourceType_RESOURCE_TYPE_AI, optionsv1.ActionType_ACTION_TYPE_READ, "*")
+	if err != nil || !canRead {
+		return mcp.CapabilitySet{}
+	}
+	if cfg.ReadOnly {
+		return mcp.CapabilitySet{Read: true}
+	}
+	canWrite, _ := m.enforcer.Enforce(user.Roles, optionsv1.ResourceType_RESOURCE_TYPE_AI, optionsv1.ActionType_ACTION_TYPE_WRITE, "*")
+	canExecute, _ := m.enforcer.Enforce(user.Roles, optionsv1.ResourceType_RESOURCE_TYPE_AI, optionsv1.ActionType_ACTION_TYPE_EXECUTE, "*")
+	return mcp.CapabilitySet{
+		Read:    true,
+		Write:   canWrite,
+		Execute: canExecute,
+	}
+}
+
+// CanUse reports whether user holds AI Read permission.
 func (m *Manager) CanUse(user *v1.User) bool {
 	if user == nil || m.enforcer == nil {
 		return false
 	}
 	allowed, err := m.enforcer.Enforce(user.Roles, optionsv1.ResourceType_RESOURCE_TYPE_AI, optionsv1.ActionType_ACTION_TYPE_READ, "*")
 	return err == nil && allowed
+}
+
+// SetProviderFactory overrides how LLM providers are constructed (primarily for testing).
+func (m *Manager) SetProviderFactory(fn func(Settings) (Provider, error)) {
+	if fn != nil {
+		m.newProvider = fn
+	}
+}
+
+// SetHTTPClient overrides the outbound HTTP client (primarily for testing).
+func (m *Manager) SetHTTPClient(client *http.Client) {
+	m.httpClient = client
 }
 
 // ListModels queries the configured (or draft) LLM provider for available models.
@@ -106,7 +150,7 @@ func (m *Manager) TestConnection(ctx context.Context, draft ConfigPatch) (ok boo
 	models, err := provider.ListModels(probeCtx)
 	latencyMs = time.Since(start).Milliseconds()
 	if err != nil {
-		return false, err.Error(), latencyMs, 0
+		return false, friendlyErrorMessage(err), latencyMs, 0
 	}
 
 	if cfg.Model != "" && len(models) > 0 {
@@ -118,37 +162,37 @@ func (m *Manager) TestConnection(ctx context.Context, draft ConfigPatch) (ok boo
 			}
 		}
 		if !found {
-			return true, fmt.Sprintf("Connected (%d models found; selected model %q was not in /models list)", len(models), cfg.Model), latencyMs, len(models)
+			return true, fmt.Sprintf("Connected (%d models found; selected model %q was not in models list)", len(models), cfg.Model), latencyMs, len(models)
 		}
 	}
 
 	return true, fmt.Sprintf("Connected (%d models available)", len(models)), latencyMs, len(models)
 }
 
-// ToolSummary describes an MCP tool visible to a user.
+// ToolSummary describes an MCP tool visible to a user inside DiscoAI.
 type ToolSummary struct {
-	Name        string
-	Title       string
-	Description string
-	ReadOnly    bool
-	Destructive bool
+	Name             string
+	Title            string
+	Description      string
+	ReadOnly         bool
+	Destructive      bool
+	Capability       string
+	RequiresApproval bool
 }
 
-// SetProviderFactory overrides how LLM providers are constructed (primarily for testing).
-func (m *Manager) SetProviderFactory(fn func(Settings) (Provider, error)) {
-	if fn != nil {
-		m.newProvider = fn
-	}
-}
-
-// ListTools returns the MCP tools visible to a caller in DiscoAI.
+// ListTools returns the MCP tools visible to a caller in DiscoAI under their effective AI capabilities.
 func (m *Manager) ListTools(ctx context.Context, user *v1.User, authHeader, remoteAddr string) ([]ToolSummary, error) {
 	cfg := m.settings.Get(ctx)
+	caps := m.Capabilities(user, cfg)
+	if !caps.Read {
+		return nil, errors.New("insufficient DiscoAI permissions")
+	}
 	session, err := m.bridge.Connect(ctx, mcp.Caller{
-		User:       user,
-		AuthHeader: authHeader,
-		RemoteAddr: remoteAddr,
-	}, cfg.ReadOnly)
+		User:         user,
+		AuthHeader:   authHeader,
+		RemoteAddr:   remoteAddr,
+		SourcePrefix: "discoai",
+	}, caps)
 	if err != nil {
 		return nil, err
 	}
@@ -176,12 +220,15 @@ func (m *Manager) ListTools(ctx context.Context, user *v1.User, authHeader, remo
 				destructive = *t.Annotations.DestructiveHint
 			}
 		}
+		capKind := classifyToolMetaCapability(t.Name, readOnly)
 		out = append(out, ToolSummary{
-			Name:        t.Name,
-			Title:       title,
-			Description: t.Description,
-			ReadOnly:    readOnly,
-			Destructive: destructive,
+			Name:             t.Name,
+			Title:            title,
+			Description:      t.Description,
+			ReadOnly:         readOnly,
+			Destructive:      destructive,
+			Capability:       string(capKind),
+			RequiresApproval: !readOnly,
 		})
 	}
 	return out, nil
@@ -190,13 +237,17 @@ func (m *Manager) ListTools(ctx context.Context, user *v1.User, authHeader, remo
 // GetStatusProto builds the ConnectRPC GetAIStatusResponse for user.
 func (m *Manager) GetStatusProto(ctx context.Context, user *v1.User) *v1.GetAIStatusResponse {
 	cfg := m.settings.Get(ctx)
+	caps := m.Capabilities(user, cfg)
 	return &v1.GetAIStatusResponse{
-		Enabled:    cfg.Enabled,
-		Configured: cfg.IsConfigured(),
-		CanUse:     m.CanUse(user),
-		ReadOnly:   cfg.ReadOnly,
-		Provider:   cfg.Provider,
-		Model:      cfg.Model,
+		Enabled:               cfg.Enabled,
+		Configured:            cfg.IsConfigured(),
+		CanUse:                caps.Read,
+		CanWrite:              caps.Write,
+		CanExecute:            caps.Execute,
+		ReadOnly:              cfg.ReadOnly,
+		Provider:              cfg.Provider,
+		Model:                 cfg.Model,
+		AllowPrivateEndpoints: cfg.AllowPrivateEndpoints,
 	}
 }
 
@@ -220,6 +271,10 @@ func (m *Manager) UpdateConfigProto(ctx context.Context, req *v1.UpdateAIConfigR
 	if req.MaxSteps != nil {
 		steps := int(*req.MaxSteps)
 		patch.MaxSteps = &steps
+	}
+	if req.MaxTokens != nil {
+		tokens := int(*req.MaxTokens)
+		patch.MaxTokens = &tokens
 	}
 	next, err := m.settings.Update(ctx, patch)
 	if err != nil {
@@ -275,73 +330,235 @@ func (m *Manager) ListToolsProto(ctx context.Context, user *v1.User, authHeader,
 	out := make([]*v1.AIToolInfo, 0, len(tools))
 	for _, t := range tools {
 		out = append(out, &v1.AIToolInfo{
-			Name:        t.Name,
-			Title:       t.Title,
-			Description: t.Description,
-			ReadOnly:    t.ReadOnly,
-			Destructive: t.Destructive,
+			Name:             t.Name,
+			Title:            t.Title,
+			Description:      t.Description,
+			ReadOnly:         t.ReadOnly,
+			Destructive:      t.Destructive,
+			Capability:       t.Capability,
+			RequiresApproval: t.RequiresApproval,
 		})
 	}
 	return out, nil
 }
 
-func toAIConfigProto(cfg Settings) *v1.GetAIConfigResponse {
-	return &v1.GetAIConfigResponse{
-		Enabled:      cfg.Enabled,
-		Provider:     cfg.Provider,
-		BaseUrl:      cfg.BaseURL,
-		HasApiKey:    cfg.APIKey != "",
-		ApiKeyHint:   MaskAPIKey(cfg.APIKey),
-		Model:        cfg.Model,
-		SystemPrompt: cfg.SystemPrompt,
-		MaxSteps:     int32(cfg.MaxSteps),
-		ReadOnly:     cfg.ReadOnly,
+// ListConversationsProto lists conversations owned by user.
+func (m *Manager) ListConversationsProto(ctx context.Context, user *v1.User) ([]*v1.AIConversationSummary, error) {
+	if user == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
 	}
+	return m.convs.ListConversations(ctx, user.Id)
 }
 
-// StreamChatProto authenticates, enforces RBAC, and streams a DiscoAI turn over ConnectRPC.
-func (m *Manager) StreamChatProto(
+// GetConversationProto loads one user-owned conversation with messages and pending approvals.
+func (m *Manager) GetConversationProto(ctx context.Context, user *v1.User, convID string) (*v1.GetAIConversationResponse, error) {
+	if user == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	if strings.TrimSpace(convID) == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("conversation_id is required"))
+	}
+	res, err := m.convs.GetConversationDetail(ctx, user.Id, convID)
+	if err != nil {
+		if errors.Is(err, ErrConversationNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, err)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to load conversation"))
+	}
+	return res, nil
+}
+
+// DeleteConversationProto deletes one user-owned conversation.
+func (m *Manager) DeleteConversationProto(ctx context.Context, user *v1.User, convID string) error {
+	if user == nil {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	if strings.TrimSpace(convID) == "" {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("conversation_id is required"))
+	}
+	if err := m.convs.DeleteConversation(ctx, user.Id, convID); err != nil {
+		if errors.Is(err, ErrConversationNotFound) {
+			return connect.NewError(connect.CodeNotFound, err)
+		}
+		return connect.NewError(connect.CodeInternal, errors.New("failed to delete conversation"))
+	}
+	return nil
+}
+
+// ClearConversationsProto deletes all conversations owned by user.
+func (m *Manager) ClearConversationsProto(ctx context.Context, user *v1.User) (int32, error) {
+	if user == nil {
+		return 0, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	n, err := m.convs.ClearConversations(ctx, user.Id)
+	if err != nil {
+		return 0, connect.NewError(connect.CodeInternal, errors.New("failed to clear conversations"))
+	}
+	return n, nil
+}
+
+// StreamSendMessageProto authenticates, enforces guardrails, persists the user prompt, and streams a turn.
+func (m *Manager) StreamSendMessageProto(
 	ctx context.Context,
 	authHeader string,
 	remoteAddr string,
-	req *v1.AIChatRequest,
+	req *v1.SendAIMessageRequest,
 	send func(*v1.AIChatEvent) error,
 ) error {
-	user, err := m.authManager.AuthenticateFromHeader(ctx, authHeader)
+	user, cfg, caps, err := m.authorizeStream(ctx, authHeader)
 	if err != nil {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized"))
+		return err
+	}
+	if req == nil || strings.TrimSpace(req.Message) == "" {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("message must not be empty"))
+	}
+	prompt := strings.TrimSpace(req.Message)
+	if len(prompt) > maxUserPromptBytes {
+		return connect.NewError(connect.CodeInvalidArgument, ErrPromptTooLarge)
 	}
 
-	if !m.CanUse(user) {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("your role does not have permission to use DiscoAI"))
+	release, err := m.limiter.Acquire(user.Id, cfg, true)
+	if err != nil {
+		return connect.NewError(connect.CodeResourceExhausted, err)
 	}
-
-	cfg := m.settings.Get(ctx)
-	if !cfg.Enabled {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is disabled by an administrator"))
-	}
-	if !cfg.IsConfigured() {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is not configured yet"))
-	}
-
-	if req == nil || len(req.Messages) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("messages must not be empty"))
-	}
+	defer release()
 
 	provider, err := m.newProvider(cfg)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 
+	var conv *v1.AIConversation
+	if strings.TrimSpace(req.ConversationId) == "" {
+		conv, err = m.convs.CreateConversation(ctx, user.Id, prompt, cfg.MaxConversationsPerUser)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, errors.New("failed to create conversation"))
+		}
+	} else {
+		conv, err = m.convs.GetOwnedConversation(ctx, user.Id, req.ConversationId)
+		if err != nil {
+			if errors.Is(err, ErrConversationNotFound) {
+				return connect.NewError(connect.CodeNotFound, err)
+			}
+			return connect.NewError(connect.CodeInternal, errors.New("failed to load conversation"))
+		}
+		// Cleanly cancel any pending approvals left open before appending a new user turn.
+		if err := m.convs.CancelPendingApprovals(ctx, user.Id, conv.Id, "Tool approval was cancelled because the user sent a new message."); err != nil {
+			return connect.NewError(connect.CodeInternal, errors.New("failed to reset pending approvals"))
+		}
+	}
+
+	if err := m.convs.AppendMessage(ctx, &v1.AIMessage{
+		ConversationId: conv.Id,
+		UserId:         user.Id,
+		Role:           "user",
+		Content:        prompt,
+	}); err != nil {
+		if m.log != nil {
+			m.log.Error("DiscoAI failed to persist user message: %v", err)
+		}
+		return connect.NewError(connect.CodeInternal, errors.New("failed to persist message"))
+	}
+
+	resolvedCtx := ResolvePageContext(ctx, m.store, m.enforcer, user, fromProtoPageContext(req.Context))
+	return m.runStreamSession(ctx, authHeader, remoteAddr, user, cfg, caps, provider, conv, resolvedCtx, nil, nil, send)
+}
+
+// StreamResolveApprovalsProto validates server-tracked approval IDs and streams the continuation turn.
+func (m *Manager) StreamResolveApprovalsProto(
+	ctx context.Context,
+	authHeader string,
+	remoteAddr string,
+	req *v1.ResolveAIToolApprovalsRequest,
+	send func(*v1.AIChatEvent) error,
+) error {
+	user, cfg, caps, err := m.authorizeStream(ctx, authHeader)
+	if err != nil {
+		return err
+	}
+	if req == nil || strings.TrimSpace(req.ConversationId) == "" || len(req.Decisions) == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("conversation_id and at least one approval decision are required"))
+	}
+
+	release, err := m.limiter.Acquire(user.Id, cfg, false)
+	if err != nil {
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	defer release()
+
+	provider, err := m.newProvider(cfg)
+	if err != nil {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+
+	conv, err := m.convs.GetOwnedConversation(ctx, user.Id, req.ConversationId)
+	if err != nil {
+		if errors.Is(err, ErrConversationNotFound) {
+			return connect.NewError(connect.CodeNotFound, err)
+		}
+		return connect.NewError(connect.CodeInternal, errors.New("failed to load conversation"))
+	}
+
+	claimed, remaining, err := m.convs.ClaimApprovals(ctx, user.Id, conv.Id, req.Decisions)
+	if err != nil {
+		if errors.Is(err, ErrApprovalInvalid) {
+			return connect.NewError(connect.CodeFailedPrecondition, err)
+		}
+		return connect.NewError(connect.CodeInternal, errors.New("failed to resolve tool approvals"))
+	}
+
+	resolvedCtx := ResolvePageContext(ctx, m.store, m.enforcer, user, fromProtoPageContext(req.Context))
+	return m.runStreamSession(ctx, authHeader, remoteAddr, user, cfg, caps, provider, conv, resolvedCtx, claimed, remaining, send)
+}
+
+func (m *Manager) authorizeStream(ctx context.Context, authHeader string) (*v1.User, Settings, mcp.CapabilitySet, error) {
+	user, err := m.authManager.AuthenticateFromHeader(ctx, authHeader)
+	if err != nil {
+		return nil, Settings{}, mcp.CapabilitySet{}, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized"))
+	}
+	cfg := m.settings.Get(ctx)
+	caps := m.Capabilities(user, cfg)
+	if !caps.Read {
+		return nil, Settings{}, mcp.CapabilitySet{}, connect.NewError(connect.CodePermissionDenied, errors.New("your role does not have AI Read permission"))
+	}
+	if !cfg.Enabled {
+		return nil, Settings{}, mcp.CapabilitySet{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is disabled by an administrator"))
+	}
+	if !cfg.IsConfigured() {
+		return nil, Settings{}, mcp.CapabilitySet{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("DiscoAI is not configured yet"))
+	}
+	return user, cfg, caps, nil
+}
+
+func (m *Manager) runStreamSession(
+	ctx context.Context,
+	authHeader, remoteAddr string,
+	user *v1.User,
+	cfg Settings,
+	caps mcp.CapabilitySet,
+	provider Provider,
+	conv *v1.AIConversation,
+	resolvedCtx *ResolvedPageContext,
+	claimed []ResolvedApproval,
+	remaining []*v1.AIToolApproval,
+	send func(*v1.AIChatEvent) error,
+) error {
 	var sendMu sync.Mutex
 	sendProto := func(ev *v1.AIChatEvent) error {
 		sendMu.Lock()
 		defer sendMu.Unlock()
 		return send(ev)
 	}
-
 	emit := func(ev Event) error {
 		return sendProto(toProtoChatEvent(ev))
+	}
+
+	if err := emit(Event{
+		Type:           "conversation",
+		ConversationID: conv.Id,
+		Title:          conv.Title,
+	}); err != nil {
+		return nil
 	}
 
 	// Keep streaming connections alive across reverse proxies while reasoning models think.
@@ -365,106 +582,73 @@ func (m *Manager) StreamChatProto(
 	}()
 
 	caller := mcp.Caller{
-		User:       user,
-		AuthHeader: authHeader,
-		RemoteAddr: remoteAddr,
+		User:         user,
+		AuthHeader:   authHeader,
+		RemoteAddr:   remoteAddr,
+		SourcePrefix: "discoai",
 	}
 
-	if err := RunAgent(ctx, provider, m.bridge, caller, cfg, fromProtoChatRequest(req), emit); err != nil {
+	err := runAgentLoop(ctx, agentDeps{
+		provider: provider,
+		bridge:   m.bridge,
+		convs:    m.convs,
+		log:      m.log,
+	}, caller, caps, cfg, conv, resolvedCtx, claimed, remaining, emit)
+
+	if err != nil {
 		if errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "context canceled") {
 			return nil
 		}
 		if m.log != nil {
-			m.log.Warn("DiscoAI chat error for user %s: %v", user.Username, err)
+			m.log.Warn("DiscoAI stream error user=%s conversation=%s: %v", user.Username, conv.Id, err)
 		}
-		_ = emit(Event{Type: "error", Message: err.Error()})
+		friendly := friendlyErrorMessage(err)
+		_ = emit(Event{Type: "error", Message: friendly})
 		_ = emit(Event{Type: "done", Status: "error"})
 	}
 	return nil
 }
 
-func fromProtoChatRequest(req *v1.AIChatRequest) RunRequest {
-	msgs := make([]Message, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		if m == nil {
-			continue
-		}
-		msg := Message{
-			Role:       m.Role,
-			Content:    m.Content,
-			Thinking:   m.Thinking,
-			ToolCallID: m.ToolCallId,
-			ToolName:   m.ToolName,
-			IsError:    m.IsError,
-		}
-		if len(m.ToolCalls) > 0 {
-			tcs := make([]ToolCall, 0, len(m.ToolCalls))
-			for _, tc := range m.ToolCalls {
-				if tc == nil {
-					continue
-				}
-				args := strings.TrimSpace(tc.ArgumentsJson)
-				if args == "" || !json.Valid([]byte(args)) {
-					args = "{}"
-				}
-				var extra json.RawMessage
-				if rawExtra := strings.TrimSpace(tc.ExtraContentJson); rawExtra != "" && json.Valid([]byte(rawExtra)) {
-					extra = json.RawMessage(rawExtra)
-				}
-				tcs = append(tcs, ToolCall{
-					ID:           tc.Id,
-					Name:         tc.Name,
-					Arguments:    json.RawMessage(args),
-					ExtraContent: extra,
-				})
-			}
-			msg.ToolCalls = tcs
-		}
-		msgs = append(msgs, msg)
+func toAIConfigProto(cfg Settings) *v1.GetAIConfigResponse {
+	return &v1.GetAIConfigResponse{
+		Enabled:               cfg.Enabled,
+		Provider:              cfg.Provider,
+		BaseUrl:               cfg.BaseURL,
+		HasApiKey:             cfg.APIKey != "",
+		ApiKeyHint:            MaskAPIKey(cfg.APIKey),
+		ApiKeyManagedByEnv:    cfg.APIKeyManagedByEnv,
+		Model:                 cfg.Model,
+		SystemPrompt:          cfg.SystemPrompt,
+		MaxSteps:              int32(cfg.MaxSteps),
+		MaxTokens:             int32(cfg.MaxTokens),
+		ReadOnly:              cfg.ReadOnly,
+		AllowPrivateEndpoints: cfg.AllowPrivateEndpoints,
 	}
+}
 
-	out := RunRequest{Messages: msgs}
-	if req.Context != nil {
-		pc := &PageContext{
-			Pathname:  req.Context.Pathname,
-			Section:   req.Context.Section,
-			ActiveTab: req.Context.ActiveTab,
-		}
-		if s := req.Context.Server; s != nil {
-			pc.Server = &ServerContext{
-				ID:         s.Id,
-				Name:       s.Name,
-				Status:     s.Status,
-				MCVersion:  s.McVersion,
-				ModLoader:  s.ModLoader,
-				Players:    s.Players,
-				MemoryMB:   s.MemoryMb,
-				Port:       s.Port,
-				ActivePath: s.ActivePath,
-			}
-		}
-		out.Context = pc
+func fromProtoPageContext(ctx *v1.AIPageContext) *ClientPageHint {
+	if ctx == nil {
+		return nil
 	}
-	if req.ResumeDecision != nil && req.ResumeDecision.CallId != "" {
-		out.ResumeDecision = &ResumeDecision{
-			CallID:   req.ResumeDecision.CallId,
-			Approved: req.ResumeDecision.Approved,
-		}
+	return &ClientPageHint{
+		Pathname:   ctx.Pathname,
+		ActiveTab:  ctx.ActiveTab,
+		ServerID:   ctx.ServerId,
+		ActivePath: ctx.ActivePath,
 	}
-	return out
 }
 
 func toProtoChatEvent(ev Event) *v1.AIChatEvent {
 	var evType v1.AIChatEventType
 	switch ev.Type {
+	case "conversation":
+		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_CONVERSATION
 	case "status":
 		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_STATUS
 	case "thinking_delta":
 		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_THINKING_DELTA
 	case "text_delta":
 		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TEXT_DELTA
-	case "assistant_turn":
-		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_ASSISTANT_TURN
 	case "tool_start":
 		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_TOOL_START
 	case "tool_result":
@@ -479,33 +663,24 @@ func toProtoChatEvent(ev Event) *v1.AIChatEvent {
 		evType = v1.AIChatEventType_AI_CHAT_EVENT_TYPE_KEEPALIVE
 	}
 
-	protoEv := &v1.AIChatEvent{
-		Type:          evType,
-		Text:          ev.Text,
-		CallId:        ev.CallID,
-		Name:          ev.Name,
-		Title:         ev.Title,
-		ArgumentsJson: string(ev.Arguments),
-		Result:        ev.Result,
-		IsError:       ev.IsError,
-		Mutated:       ev.Mutated,
-		Destructive:   ev.Destructive,
-		DurationMs:    ev.DurationMs,
-		Step:          int32(ev.Step),
-		Status:        ev.Status,
-		Message:       ev.Message,
+	return &v1.AIChatEvent{
+		Type:             evType,
+		ConversationId:   ev.ConversationID,
+		Title:            ev.Title,
+		Text:             ev.Text,
+		CallId:           ev.CallID,
+		Name:             ev.Name,
+		ToolTitle:        ev.ToolTitle,
+		ArgumentsJson:    string(ev.Arguments),
+		Result:           ev.Result,
+		IsError:          ev.IsError,
+		Mutated:          ev.Mutated,
+		Destructive:      ev.Destructive,
+		Capability:       ev.Capability,
+		DurationMs:       ev.DurationMs,
+		PendingApprovals: ev.PendingApprovals,
+		Step:             int32(ev.Step),
+		Status:           ev.Status,
+		Message:          ev.Message,
 	}
-	if len(ev.ToolCalls) > 0 {
-		tcs := make([]*v1.AIToolCall, 0, len(ev.ToolCalls))
-		for _, tc := range ev.ToolCalls {
-			tcs = append(tcs, &v1.AIToolCall{
-				Id:               tc.ID,
-				Name:             tc.Name,
-				ArgumentsJson:    string(tc.Arguments),
-				ExtraContentJson: string(tc.ExtraContent),
-			})
-		}
-		protoEv.ToolCalls = tcs
-	}
-	return protoEv
 }

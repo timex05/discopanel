@@ -26,17 +26,82 @@ const (
 	TierDestructive SafetyTier = "destructive"
 )
 
+// Capability classifies which DiscoAI permission gates an operation.
+type Capability string
+
+const (
+	CapabilityRead    Capability = "read"
+	CapabilityWrite   Capability = "write"
+	CapabilityExecute Capability = "execute"
+)
+
+// CapabilitySet controls which AI capabilities are enabled for an MCP session.
+type CapabilitySet struct {
+	Read    bool
+	Write   bool
+	Execute bool
+}
+
+// Allows reports whether cap is permitted by the set.
+func (c CapabilitySet) Allows(cap Capability) bool {
+	switch cap {
+	case CapabilityRead:
+		return c.Read
+	case CapabilityWrite:
+		return c.Write
+	case CapabilityExecute:
+		return c.Execute
+	default:
+		return false
+	}
+}
+
 // Operation describes one unary discopanel.v1 ConnectRPC method.
 type Operation struct {
-	ID        string // Service.Method (e.g. ServerService.ListServers)
-	Procedure string // /discopanel.v1.ServerService/ListServers
-	Service   string // ServerService
-	Method    string // ListServers
-	Summary   string
-	Tier      SafetyTier
-	Perm      *optionsv1.RpcPerm
-	Input     protoreflect.MessageDescriptor
-	Output    protoreflect.MessageDescriptor
+	ID         string // Service.Method (e.g. ServerService.ListServers)
+	Procedure  string // /discopanel.v1.ServerService/ListServers
+	Service    string // ServerService
+	Method     string // ListServers
+	Summary    string
+	Tier       SafetyTier
+	Capability Capability
+	Perm       *optionsv1.RpcPerm
+	Input      protoreflect.MessageDescriptor
+	Output     protoreflect.MessageDescriptor
+}
+
+// Hard denylist of identity, credential, role, and AI-configuration mutations blocked across both DiscoAI and /mcp.
+var deniedProcedures = map[string]bool{
+	"/discopanel.v1.AIService/UpdateAIConfig":       true,
+	"/discopanel.v1.AIService/TestAIConnection":     true,
+	"/discopanel.v1.AIService/ListAIModels":         true,
+	"/discopanel.v1.AIService/ListConversations":    true,
+	"/discopanel.v1.AIService/GetConversation":      true,
+	"/discopanel.v1.AIService/DeleteConversation":   true,
+	"/discopanel.v1.AIService/ClearConversations":   true,
+	"/discopanel.v1.AuthService/Login":              true,
+	"/discopanel.v1.AuthService/Logout":             true,
+	"/discopanel.v1.AuthService/Register":           true,
+	"/discopanel.v1.AuthService/ChangePassword":     true,
+	"/discopanel.v1.AuthService/UpdateAuthSettings": true,
+	"/discopanel.v1.AuthService/CreateInvite":       true,
+	"/discopanel.v1.AuthService/DeleteInvite":       true,
+	"/discopanel.v1.AuthService/CreateAPIToken":     true,
+	"/discopanel.v1.AuthService/DeleteAPIToken":     true,
+	"/discopanel.v1.AuthService/UseRecoveryKey":     true,
+	"/discopanel.v1.UserService/CreateUser":         true,
+	"/discopanel.v1.UserService/UpdateUser":         true,
+	"/discopanel.v1.UserService/DeleteUser":         true,
+	"/discopanel.v1.RoleService/CreateRole":         true,
+	"/discopanel.v1.RoleService/UpdateRole":         true,
+	"/discopanel.v1.RoleService/DeleteRole":         true,
+	"/discopanel.v1.RoleService/UpdatePermissions":  true,
+}
+
+// Explicit overrides mapping live execution RPCs annotated with UPDATE to CapabilityExecute.
+var executeOverrides = map[string]bool{
+	"/discopanel.v1.TaskService/TriggerTask": true,
+	"/discopanel.v1.ServerService/SendChat":  true,
 }
 
 // Explicit destructive overrides for non-DELETE actions that overwrite or destroy state.
@@ -45,6 +110,11 @@ var destructiveOverrides = map[string]bool{
 	"/discopanel.v1.ServerService/RestoreBackup":   true,
 	"/discopanel.v1.ServerService/ClearServerLogs": true,
 	"/discopanel.v1.ModuleService/RecreateModule":  true,
+}
+
+// IsDeniedProcedure reports whether a procedure is permanently blocked from MCP and DiscoAI invocation.
+func IsDeniedProcedure(procedure string) bool {
+	return deniedProcedures[strings.TrimSpace(procedure)]
 }
 
 // Explicit safety tier table for public and session RPCs without resource/action annotations.
@@ -99,12 +169,16 @@ func NewCatalog() (*Catalog, error) {
 					continue
 				}
 				proc := fmt.Sprintf("/%s/%s", sd.FullName(), md.Name())
+				if deniedProcedures[proc] {
+					continue
+				}
 				perm := protometa.Perm(proc)
 				tier, err := classifyProcedure(proc, perm)
 				if err != nil {
 					classifyErr = err
 					return false
 				}
+				capKind := classifyCapability(proc, perm, tier)
 
 				id := fmt.Sprintf("%s.%s", sd.Name(), md.Name())
 				summary := summaries[proc]
@@ -113,15 +187,16 @@ func NewCatalog() (*Catalog, error) {
 				}
 
 				op := &Operation{
-					ID:        id,
-					Procedure: proc,
-					Service:   string(sd.Name()),
-					Method:    string(md.Name()),
-					Summary:   summary,
-					Tier:      tier,
-					Perm:      perm,
-					Input:     md.Input(),
-					Output:    md.Output(),
+					ID:         id,
+					Procedure:  proc,
+					Service:    string(sd.Name()),
+					Method:     string(md.Name()),
+					Summary:    summary,
+					Tier:       tier,
+					Capability: capKind,
+					Perm:       perm,
+					Input:      md.Input(),
+					Output:     md.Output(),
 				}
 				c.ops = append(c.ops, op)
 				c.byID[id] = op
@@ -166,11 +241,33 @@ func classifyProcedure(procedure string, perm *optionsv1.RpcPerm) (SafetyTier, e
 		optionsv1.ActionType_ACTION_TYPE_START,
 		optionsv1.ActionType_ACTION_TYPE_STOP,
 		optionsv1.ActionType_ACTION_TYPE_RESTART,
-		optionsv1.ActionType_ACTION_TYPE_COMMAND:
+		optionsv1.ActionType_ACTION_TYPE_COMMAND,
+		optionsv1.ActionType_ACTION_TYPE_WRITE,
+		optionsv1.ActionType_ACTION_TYPE_EXECUTE:
 		return TierWrite, nil
 	default:
 		return "", fmt.Errorf("procedure %s has unsupported action %v", procedure, perm.Action)
 	}
+}
+
+func classifyCapability(procedure string, perm *optionsv1.RpcPerm, tier SafetyTier) Capability {
+	if tier == TierRead {
+		return CapabilityRead
+	}
+	if executeOverrides[procedure] {
+		return CapabilityExecute
+	}
+	if perm != nil {
+		switch perm.Action {
+		case optionsv1.ActionType_ACTION_TYPE_START,
+			optionsv1.ActionType_ACTION_TYPE_STOP,
+			optionsv1.ActionType_ACTION_TYPE_RESTART,
+			optionsv1.ActionType_ACTION_TYPE_COMMAND,
+			optionsv1.ActionType_ACTION_TYPE_EXECUTE:
+			return CapabilityExecute
+		}
+	}
+	return CapabilityWrite
 }
 
 // Operations returns all cataloged operations in deterministic order.
@@ -229,10 +326,10 @@ func (c *Catalog) CanCallProcedure(enforcer *rbac.Enforcer, user *v1.User, proce
 	return c.CanCall(enforcer, user, op)
 }
 
-// HasPermittedTier reports whether the caller can invoke at least one operation in tier.
-func (c *Catalog) HasPermittedTier(enforcer *rbac.Enforcer, user *v1.User, tier SafetyTier) bool {
+// HasPermittedTier reports whether the caller can invoke at least one operation in tier allowed by caps.
+func (c *Catalog) HasPermittedTier(enforcer *rbac.Enforcer, user *v1.User, tier SafetyTier, caps CapabilitySet) bool {
 	for _, op := range c.ops {
-		if op.Tier == tier && c.CanCall(enforcer, user, op) {
+		if op.Tier == tier && caps.Allows(op.Capability) && c.CanCall(enforcer, user, op) {
 			return true
 		}
 	}

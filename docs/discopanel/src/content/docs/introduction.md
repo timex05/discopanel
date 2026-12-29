@@ -14,6 +14,7 @@ Things it does for you:
 - **Saves resources.** Empty servers can [go to sleep](/guides/autopause/) and wake automatically when someone joins.
 - **Keeps your worlds safe.** Scheduled [backups](/guides/backups/) with retention rules, and [tasks](/guides/tasks/) for restarts, commands, and Discord notifications.
 - **Grows with you.** [Modules](/guides/modules/) add Bedrock crossplay (phones and consoles), a 3D web map, a Discord bot, and more. [Multi-user access](/guides/users/) with roles and optional [OIDC login](/guides/oidc/keycloak/).
+- **Optional AI and automation.** Turn on the built-in [DiscoAI](/guides/ai/) sidebar assistant (backed by your own OpenAI-compatible, Anthropic, Gemini, or Ollama model with approval-gated mutations) or expose the Streamable HTTP [MCP server](/guides/mcp/) at `/mcp`.
 
 To get going, pick an install method - [Docker Compose](/getting-started/docker-compose/) is the recommended one - then open the panel, create your admin account, and make your first server.
 

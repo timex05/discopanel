@@ -327,8 +327,12 @@ func (s *Server) authInterceptor() connect.UnaryInterceptorFunc {
 			}
 
 			ctx = auth.WithUser(ctx, user)
-			// Attach caller username and trace ID for audit events
-			ctx = metrics.WithTrace(metrics.WithSource(ctx, user.Username))
+			// Attach caller username (with internal provenance prefix for DiscoAI/MCP) and trace ID for audit events
+			source := user.Username
+			if prefix := metrics.SourcePrefixFrom(ctx); prefix != "" {
+				source = prefix + ":" + user.Username
+			}
+			ctx = metrics.WithTrace(metrics.WithSource(ctx, source))
 
 			// Allow any authenticated user for session-only procedures
 			if perm.GetSession() {

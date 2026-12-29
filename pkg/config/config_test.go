@@ -29,6 +29,9 @@ func assertSecretTags(t *testing.T, typ reflect.Type, path string) {
 			continue
 		}
 		if secretFieldPattern.MatchString(field.Name) && field.Tag.Get("alias") != "secret" {
+			if fieldPath == "Config.AI.MaxTokens" {
+				continue
+			}
 			t.Errorf("field %s matches secret pattern without alias secret tag", fieldPath)
 		}
 	}
@@ -114,7 +117,7 @@ func TestAIConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.AI.Enabled || cfg.AI.Provider != "openai" || cfg.AI.BaseURL != "https://api.openai.com/v1" || cfg.AI.Model != "gpt-4o-mini" || cfg.AI.MaxSteps != 12 || cfg.AI.ReadOnly {
+		if cfg.AI.Enabled || cfg.AI.Provider != "openai" || cfg.AI.BaseURL != "https://api.openai.com/v1" || cfg.AI.Model != "gpt-4o-mini" || cfg.AI.MaxSteps != 12 || cfg.AI.MaxTokens != 8192 || cfg.AI.ReadOnly || cfg.AI.AllowPrivateEndpoints {
 			t.Fatalf("unexpected AI defaults: %+v", cfg.AI)
 		}
 	})
@@ -126,7 +129,9 @@ func TestAIConfig(t *testing.T) {
 		t.Setenv("DISCOPANEL_AI_API_KEY", "sk-ant-test")
 		t.Setenv("DISCOPANEL_AI_MODEL", "claude-sonnet-4-20250514")
 		t.Setenv("DISCOPANEL_AI_MAX_STEPS", "8")
+		t.Setenv("DISCOPANEL_AI_MAX_TOKENS", "4096")
 		t.Setenv("DISCOPANEL_AI_READ_ONLY", "true")
+		t.Setenv("DISCOPANEL_AI_ALLOW_PRIVATE_ENDPOINTS", "true")
 		path := filepath.Join(t.TempDir(), "config.yaml")
 		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
 			t.Fatal(err)
@@ -135,8 +140,24 @@ func TestAIConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !cfg.AI.Enabled || cfg.AI.Provider != "anthropic" || cfg.AI.BaseURL != "https://api.anthropic.com" || cfg.AI.APIKey != "sk-ant-test" || cfg.AI.Model != "claude-sonnet-4-20250514" || cfg.AI.MaxSteps != 8 || !cfg.AI.ReadOnly {
+		if !cfg.AI.Enabled || cfg.AI.Provider != "anthropic" || cfg.AI.BaseURL != "https://api.anthropic.com" || cfg.AI.APIKey != "sk-ant-test" || cfg.AI.Model != "claude-sonnet-4-20250514" || cfg.AI.MaxSteps != 8 || cfg.AI.MaxTokens != 4096 || !cfg.AI.ReadOnly || !cfg.AI.AllowPrivateEndpoints {
 			t.Fatalf("unexpected AI env config: %+v", cfg.AI)
+		}
+	})
+
+	t.Run("gemini and ollama providers accepted", func(t *testing.T) {
+		for _, p := range []string{"gemini", "ollama"} {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte("ai:\n  provider: "+p+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("expected provider %q to be valid, got %v", p, err)
+			}
+			if cfg.AI.Provider != p {
+				t.Fatalf("got provider %q, want %q", cfg.AI.Provider, p)
+			}
 		}
 	})
 

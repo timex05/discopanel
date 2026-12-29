@@ -54,8 +54,16 @@ func destructiveAnnotations(title string, idempotent bool) *sdkmcp.ToolAnnotatio
 	}
 }
 
-func registerCuratedTools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, enforcer *rbac.Enforcer, user *v1.User, readOnly bool) {
+func registerCuratedTools(server *sdkmcp.Server, catalog *Catalog, invoker Invoker, enforcer *rbac.Enforcer, user *v1.User, caps CapabilitySet) {
+	readOnly := !caps.Write && !caps.Execute
 	allow := func(proc string, tier SafetyTier) bool {
+		op, ok := catalog.Resolve(proc)
+		if !ok {
+			return false
+		}
+		if !caps.Allows(op.Capability) {
+			return false
+		}
 		if readOnly && tier != TierRead {
 			return false
 		}

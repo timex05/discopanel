@@ -203,6 +203,13 @@ func (s *RoleService) GetPermissionMatrix(ctx context.Context, req *connect.Requ
 		}
 		actionSet[perm.Resource][perm.Action] = true
 	})
+	// DiscoAI enforces AI Write and AI Execute capabilities inside tool policy checks
+	if actionSet[optionsv1.ResourceType_RESOURCE_TYPE_AI] == nil {
+		actionSet[optionsv1.ResourceType_RESOURCE_TYPE_AI] = make(map[optionsv1.ActionType]bool)
+	}
+	actionSet[optionsv1.ResourceType_RESOURCE_TYPE_AI][optionsv1.ActionType_ACTION_TYPE_READ] = true
+	actionSet[optionsv1.ResourceType_RESOURCE_TYPE_AI][optionsv1.ActionType_ACTION_TYPE_WRITE] = true
+	actionSet[optionsv1.ResourceType_RESOURCE_TYPE_AI][optionsv1.ActionType_ACTION_TYPE_EXECUTE] = true
 	allActions := protometa.Values[optionsv1.ActionType]()
 	protoRA := make([]*v1.ResourceActions, 0, len(actionSet))
 	for _, res := range protometa.Values[optionsv1.ResourceType]() {

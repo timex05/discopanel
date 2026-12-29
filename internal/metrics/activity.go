@@ -16,11 +16,29 @@ import (
 type Attrs map[string]string
 
 type sourceKey struct{}
+type sourcePrefixKey struct{}
 type traceKey struct{}
 
 // Stores the acting user or subsystem in context
 func WithSource(ctx context.Context, source string) context.Context {
 	return context.WithValue(ctx, sourceKey{}, source)
+}
+
+// Stores an internal provenance prefix (such as "discoai" or "mcp") for in-process RPC dispatch.
+// External HTTP callers cannot set this context value.
+func WithSourcePrefix(ctx context.Context, prefix string) context.Context {
+	if prefix == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sourcePrefixKey{}, prefix)
+}
+
+// Returns the internal provenance prefix from context if present
+func SourcePrefixFrom(ctx context.Context) string {
+	if prefix, ok := ctx.Value(sourcePrefixKey{}).(string); ok {
+		return prefix
+	}
+	return ""
 }
 
 // Returns acting source from context or panel by default

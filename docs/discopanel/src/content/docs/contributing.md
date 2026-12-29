@@ -95,7 +95,7 @@ make check    # svelte-check + private-import guard
 
 ## Docs
 
-- Source: `docs/discopanel/`, Astro + Starlight.
+- Source: `docs/discopanel/`, Astro + Starlight (also embedded in the panel binary for DiscoAI and MCP documentation search).
 - Local server: `make dev-docs`, `http://localhost:4321`.
 - Corrections: repository issues or Discord.
 - Screenshots: running panel with at least one server. Output in `src/assets/screenshots/`.

@@ -664,10 +664,10 @@ func scrubDatabaseCopy(path string) error {
 	}
 
 	for _, table := range tables {
-		// Drop all session rows containing live auth tokens
-		if table == "sessions" {
-			if err := db.Exec("DELETE FROM sessions").Error; err != nil {
-				return fmt.Errorf("failed to truncate sessions: %w", err)
+		// Drop all session rows and DiscoAI chat/approval tables so live tokens and transcripts never leave the host
+		if table == "sessions" || table == "ai_conversations" || table == "ai_messages" || table == "ai_tool_approvals" {
+			if err := db.Exec(fmt.Sprintf("DELETE FROM %q", table)).Error; err != nil {
+				return fmt.Errorf("failed to truncate %s: %w", table, err)
 			}
 			continue
 		}

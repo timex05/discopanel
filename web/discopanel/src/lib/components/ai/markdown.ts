@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { Marked, type RendererObject, type Tokens } from 'marked';
 
 function escapeHtml(raw: string): string {
@@ -122,11 +123,55 @@ const markdownParser = new Marked({
 });
 markdownParser.use({ renderer: safeRenderer });
 
+const PURIFY_CONFIG = {
+	ALLOWED_TAGS: [
+		'a',
+		'blockquote',
+		'br',
+		'code',
+		'del',
+		'div',
+		'em',
+		'hr',
+		'input',
+		'li',
+		'ol',
+		'p',
+		'pre',
+		'strong',
+		'table',
+		'tbody',
+		'td',
+		'th',
+		'thead',
+		'tr',
+		'ul'
+	],
+	ALLOWED_ATTR: [
+		'class',
+		'href',
+		'rel',
+		'start',
+		'style',
+		'target',
+		'title',
+		'type',
+		'disabled',
+		'checked'
+	],
+	ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
+	ALLOW_DATA_ATTR: false
+};
+
 /**
- * Renders assistant Markdown safely into HTML using CommonMark/GFM parsing
- * with all raw HTML escaped and unsafe URL schemes blocked.
+ * Renders assistant Markdown safely into HTML using CommonMark/GFM parsing,
+ * raw HTML escaping, URL scheme filtering, and DOMPurify allowlist sanitization.
  */
 export function renderMarkdown(markdown: string): string {
 	if (!markdown) return '';
-	return markdownParser.parse(markdown.replace(/\r\n/g, '\n')) as string;
+	const rendered = markdownParser.parse(markdown.replace(/\r\n/g, '\n')) as string;
+	if (typeof window !== 'undefined' && typeof DOMPurify?.sanitize === 'function') {
+		return DOMPurify.sanitize(rendered, PURIFY_CONFIG);
+	}
+	return rendered;
 }

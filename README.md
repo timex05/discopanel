@@ -24,7 +24,7 @@ Because managing Minecraft servers shouldn't be difficult:
 - **Modpack Support** - Native CurseForge and Modrinth integration that actually downloads the mods/modpacks you tell it to
 - **Web UI** - Clean interface that doesn't look like it crawled out of 2003
 - **Auto-everything** - Auto-start, auto-stop, auto-pause. Set it and forget it
-- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can generate an API client in your own project, enable the built-in Streamable HTTP MCP server at `/mcp`, or turn on the built-in DiscoAI WebUI sidebar assistant (Settings > DiscoAI) backed by your own OpenAI-compatible or Anthropic model
+- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can generate an API client in your own project, enable the built-in Streamable HTTP MCP server at `/mcp`, or turn on the built-in DiscoAI WebUI sidebar assistant (Settings > DiscoAI) backed by OpenAI-compatible, Anthropic, Google Gemini, or native Ollama models
 
 ## Quick Start
 
@@ -188,9 +188,14 @@ services:
 
 ### Built-in MCP Server
 - Opt-in Streamable HTTP MCP endpoint at `/mcp` (`mcp.enabled: true` or `DISCOPANEL_MCP_ENABLED=true`)
-- Reuses DiscoPanel Bearer API tokens, Casbin RBAC, and response redaction
-- Includes curated tools for servers, console, UTF-8 files, properties, mods, tasks, modules, diagnostics, and proxy status, plus dynamic discovery and invocation for all 14 `discopanel.v1` API services
+- Reuses DiscoPanel Bearer API tokens, Casbin RBAC, response redaction, and `mcp:<username>` audit provenance
+- Includes curated tools for servers, console, UTF-8 files, properties, mods, tasks, modules, diagnostics, proxy status, and embedded docs, plus dynamic discovery and invocation for `discopanel.v1` API services (with identity, token, role, and AI-config mutations blocked by a hard denylist)
 - Optional `mcp.read_only: true` mode restricts MCP clients to read-only operations
+
+### Built-in DiscoAI Assistant
+- Opt-in collapsible WebUI sidebar (`Settings > DiscoAI`) supporting `openai` (OpenAI, OpenRouter, DeepSeek, Groq, Mistral, Together, xAI, LiteLLM, vLLM, LM Studio), `anthropic`, `gemini`, and native `ollama`
+- Role-based capabilities (`DiscoAI: Read`, `DiscoAI: Write`, `DiscoAI: Execute`) intersected with regular panel RBAC, plus mandatory server-tracked batch approval for every mutating or execution tool
+- Per-user persisted conversations in SQLite (excluded from support bundles), SSRF-guarded outbound requests (`netguard`, private/LAN opt-in via `ai.allow_private_endpoints`), env-managed API keys (`DISCOPANEL_AI_API_KEY`), and `discoai:<username>` audit logging
 
 ## FAQ
 

@@ -3,25 +3,27 @@ title: DiscoAI
 description: Configure and use the built-in DiscoAI sidebar assistant in the DiscoPanel WebUI.
 ---
 
-DiscoAI is a collapsible right-hand sidebar assistant built into the DiscoPanel WebUI. It connects to DiscoPanel's MCP server in-process, knows which page, tab, server, or file you are viewing, searches the built-in DiscoPanel documentation, and runs actions under your own account permissions.
+DiscoAI is a collapsible right-hand sidebar assistant built into the DiscoPanel WebUI. It connects to DiscoPanel's MCP server in-process, resolves the active page and server context on the backend, searches DiscoPanel's embedded documentation, and executes capabilities within the signed-in user's permissions.
 
-DiscoAI is disabled by default. An administrator configures one global provider, endpoint, and model for the panel, and controls which roles can use the assistant in **Settings > Roles**.
+DiscoAI is disabled by default. An administrator manages one global provider configuration for the panel and assigns `DiscoAI: Read`, `DiscoAI: Write`, and `DiscoAI: Execute` permissions per role in **Settings > Roles**.
 
 ## Enable and configure DiscoAI
 
-You can configure DiscoAI in the WebUI under **Settings > DiscoAI**, in `config.yaml`, or through environment variables. Settings saved in the WebUI persist in the database (`system_settings`) and override file or environment defaults.
+Configure DiscoAI in the WebUI under **Settings > DiscoAI**, in `config.yaml`, or through environment variables. Settings saved in the WebUI persist in `system_settings` and override file defaults. When `DISCOPANEL_AI_API_KEY` (or `ai.api_key` in `config.yaml`) is set on the host, DiscoAI keeps the key in memory only and locks API key edits in the WebUI so the key is never written to SQLite.
 
 ### Configure in the WebUI
 
 1. Sign in with a role that has `settings:update` permission (such as `admin`).
 2. Open **Settings > DiscoAI**.
-3. Choose an API protocol:
-   - `OpenAI-compatible API` for OpenAI, Google Gemini, OpenRouter, Ollama, LiteLLM, vLLM, and DeepSeek.
+3. Pick a wire protocol adapter or click a provider preset:
+   - `OpenAI-compatible API` for OpenAI, OpenRouter, DeepSeek, Groq, Mistral, Together, xAI, LiteLLM, vLLM, and LM Studio.
    - `Anthropic Messages API` for Anthropic Claude endpoints.
-4. Set the **Endpoint base URL**, optional **API key** (stored server-side and shown only as a masked hint), and **Model**. Use **Fetch models** to list models from your endpoint and **Test connection** to verify credentials and latency.
+   - `Google Gemini API` for Google AI Studio Gemini endpoints (preserves `thought_signature` and streams thought summaries).
+   - `Ollama Native API` for native Ollama `/api/chat` and `/api/tags` endpoints.
+4. Set the **Endpoint base URL**, optional **API key** (stored server-side and shown only as a masked hint), **Model**, and **Max output tokens**. Use **Fetch models** to query live models and **Test connection** to verify connectivity.
 5. Turn on **Enable DiscoAI** and save changes.
 
-Once enabled, roles with DiscoAI access see the **DiscoAI** button in the top-right header and can toggle the sidebar at any time with `Ctrl+I` (`Cmd+I` on macOS).
+Once enabled, roles with `AI Read` see the **DiscoAI** button in the top-right header and can toggle the sidebar with `Ctrl+I` (`Cmd+I` on macOS).
 
 ### Configure with `config.yaml` or environment variables
 
@@ -34,19 +36,33 @@ ai:
   model: "gpt-4o-mini"
   system_prompt: ""
   max_steps: 12
+  max_tokens: 8192
   read_only: false
+  allow_private_endpoints: false
 ```
 
 | Option | Default | Environment variable | Effect |
 |---|---|---|---|
-| `ai.enabled` | `false` | `DISCOPANEL_AI_ENABLED` | Turns the DiscoAI sidebar and `AIService.Chat` stream RPC on or off. |
-| `ai.provider` | `"openai"` | `DISCOPANEL_AI_PROVIDER` | API protocol: `openai` (OpenAI-compatible) or `anthropic`. |
-| `ai.base_url` | `"https://api.openai.com/v1"` | `DISCOPANEL_AI_BASE_URL` | Provider base URL. Localhost and LAN URLs are accepted for self-hosted runtimes. |
-| `ai.api_key` | `""` | `DISCOPANEL_AI_API_KEY` | Provider API key. Optional for unauthenticated local endpoints such as Ollama. |
+| `ai.enabled` | `false` | `DISCOPANEL_AI_ENABLED` | Turns DiscoAI and its streaming RPCs on or off. |
+| `ai.provider` | `"openai"` | `DISCOPANEL_AI_PROVIDER` | Protocol adapter: `openai`, `anthropic`, `gemini`, or `ollama`. |
+| `ai.base_url` | `"https://api.openai.com/v1"` | `DISCOPANEL_AI_BASE_URL` | Provider base URL. |
+| `ai.api_key` | `""` | `DISCOPANEL_AI_API_KEY` | Provider API key. When set via config/env, stays in memory only (env-managed mode). |
 | `ai.model` | `"gpt-4o-mini"` | `DISCOPANEL_AI_MODEL` | Model identifier sent to the provider. |
 | `ai.system_prompt` | `""` | `DISCOPANEL_AI_SYSTEM_PROMPT` | Extra administrator instructions appended to DiscoAI's system prompt. |
-| `ai.max_steps` | `12` | `DISCOPANEL_AI_MAX_STEPS` | Maximum tool-calling rounds per message (1 to 25). |
-| `ai.read_only` | `false` | `DISCOPANEL_AI_READ_ONLY` | Restricts DiscoAI to read-only tools for every user, including admins. |
+| `ai.max_steps` | `12` | `DISCOPANEL_AI_MAX_STEPS` | Maximum tool-calling iterations per turn (1 to 25). |
+| `ai.max_tokens` | `8192` | `DISCOPANEL_AI_MAX_TOKENS` | Maximum output tokens per response (256 to 131072). |
+| `ai.read_only` | `false` | `DISCOPANEL_AI_READ_ONLY` | Disables `AI Write` and `AI Execute` for every role, including admins. |
+| `ai.allow_private_endpoints` | `false` | `DISCOPANEL_AI_ALLOW_PRIVATE_ENDPOINTS` | Opt-in flag allowing loopback and private LAN endpoints such as local Ollama. |
+| `ai.max_conversations_per_user` | `50` | `DISCOPANEL_AI_MAX_CONVERSATIONS_PER_USER` | Maximum stored conversations per user before oldest rows are pruned. |
+| `ai.approval_ttl_seconds` | `600` | `DISCOPANEL_AI_APPROVAL_TTL_SECONDS` | Expiration time in seconds for pending tool approvals. |
+| `ai.stream_idle_timeout_seconds` | `90` | `DISCOPANEL_AI_STREAM_IDLE_TIMEOUT_SECONDS` | Idle timeout in seconds while waiting for provider stream chunks. |
+| `ai.tool_timeout_seconds` | `30` | `DISCOPANEL_AI_TOOL_TIMEOUT_SECONDS` | Default timeout in seconds per tool invocation. |
+| `ai.long_tool_timeout_seconds` | `120` | `DISCOPANEL_AI_LONG_TOOL_TIMEOUT_SECONDS` | Timeout in seconds for slow operations (`create_server`, `install_mod`, `restore_backup`, `trigger_task`). |
+| `ai.turn_timeout_seconds` | `300` | `DISCOPANEL_AI_TURN_TIMEOUT_SECONDS` | Maximum duration in seconds for one streaming turn. |
+| `ai.max_concurrent_per_user` | `1` | `DISCOPANEL_AI_MAX_CONCURRENT_PER_USER` | Maximum active DiscoAI streams per user. |
+| `ai.max_concurrent_global` | `8` | `DISCOPANEL_AI_MAX_CONCURRENT_GLOBAL` | Maximum active DiscoAI streams across all users. |
+| `ai.rate_limit_turns` | `20` | `DISCOPANEL_AI_RATE_LIMIT_TURNS` | Maximum user-initiated turns per sliding window. |
+| `ai.rate_limit_window_seconds` | `600` | `DISCOPANEL_AI_RATE_LIMIT_WINDOW_SECONDS` | Sliding window duration in seconds for per-user rate limiting. |
 
 ## Provider examples
 
@@ -58,11 +74,9 @@ ai:
 
 ### Google Gemini
 
-Google AI Studio exposes an OpenAI-compatible endpoint. DiscoAI preserves Gemini's `thought_signature` across tool turns and requests thought summaries when available.
-
-- **Protocol:** `openai`
+- **Protocol:** `gemini`
 - **Base URL:** `https://generativelanguage.googleapis.com/v1beta/openai`
-- **Model:** `models/gemini-3.5-flash-lite` (lowest cost and highest free-tier quota) or `models/gemini-3-flash-preview`
+- **Model:** `models/gemini-2.5-flash`
 
 ### Anthropic
 
@@ -70,36 +84,47 @@ Google AI Studio exposes an OpenAI-compatible endpoint. DiscoAI preserves Gemini
 - **Base URL:** `https://api.anthropic.com`
 - **Model:** `claude-sonnet-4-20250514`
 
-### OpenRouter
+### OpenRouter and other OpenAI-compatible gateways
+
+**Settings > DiscoAI** includes one-click presets for OpenAI, Anthropic, Google Gemini, Ollama, OpenRouter, DeepSeek, Groq, Mistral, Together, xAI, LiteLLM, vLLM, and LM Studio. For OpenRouter:
 
 - **Protocol:** `openai`
 - **Base URL:** `https://openrouter.ai/api/v1`
-- **Model:** Any model ID listed by OpenRouter, such as `anthropic/claude-sonnet-4`
+- **Model:** Any tool-capable model ID listed by OpenRouter, such as `anthropic/claude-sonnet-4`
 
 ### Local Ollama
 
-- **Protocol:** `openai`
-- **Base URL:** `http://localhost:11434/v1` (or your LAN host IP if DiscoPanel runs in Docker)
+Local and LAN endpoints require `ai.allow_private_endpoints: true` (`DISCOPANEL_AI_ALLOW_PRIVATE_ENDPOINTS=true`) on the host.
+
+- **Protocol:** `ollama`
+- **Base URL:** `http://localhost:11434` (or your LAN host IP if DiscoPanel runs in Docker)
 - **API key:** Leave empty
 - **Model:** Any tool-capable local model such as `qwen2.5:14b`
 
-## Access control and safety
+## Access control and security
 
-DiscoAI enforces two layers of protection on every request:
+DiscoAI enforces layered permissions and safety checks on every request:
 
-1. **Role access to DiscoAI:** In **Settings > Roles**, each role has a **DiscoAI** permission (`ai:read`). Users without this permission do not see the sidebar button and receive `permission_denied` from `AIService.Chat` (`/discopanel.v1.AIService/Chat`). By default, `admin` has wildcard access, `user` receives `DiscoAI: Read`, and `anonymous` has no DiscoAI access.
-2. **Per-user tool permissions:** DiscoAI connects to DiscoPanel's in-process MCP bridge using the signed-in user's session token. Every tool call passes through the same Casbin RBAC, server scoping, audit logging, and `protogorm.Scrub` secret redaction as the WebUI. A user who can only view one server cannot inspect or modify any other server through DiscoAI.
+1. **Three DiscoAI role capabilities:** In **Settings > Roles**, administrators grant `DiscoAI: Read`, `DiscoAI: Write`, and `DiscoAI: Execute` independently:
+   - `AI Read` opens the sidebar, runs chat turns, searches documentation, and executes read-only tools.
+   - `AI Write` allows state-mutating tools (files, properties, mods, servers, and `CREATE`/`UPDATE`/`DELETE` API calls).
+   - `AI Execute` allows live execution tools (`send_command`, `send_chat`, `start_server`, `stop_server`, `restart_server`, `trigger_task`, and `START`/`STOP`/`RESTART`/`COMMAND` API calls).
+   Built-in `admin` roles retain wildcard access, `user` receives `AI Read` by default, and `anonymous` has no DiscoAI access.
+2. **Intersection with panel RBAC:** Every tool call runs through DiscoPanel's in-process MCP bridge under the user's own Casbin RBAC, server scoping, and `protogorm.Scrub` secret redaction. An AI capability never grants more access than the user's regular panel permissions.
+3. **Mandatory approval for all mutations:** Read-only tools run automatically. Every mutating or execution tool pauses and presents a server-tracked approval card with the exact tool name, capability badge, and JSON arguments. When one step requests multiple mutations, read-only calls finish first and all mutating calls pause together as one batch that you can approve or decline individually or all at once. Pending approvals expire after 10 minutes by default.
+4. **Hard denylist:** Identity, credential, role, and AI-configuration mutations (`AuthService`, `UserService`, `RoleService`, and `AIService` write or probe RPCs) are permanently blocked from both DiscoAI and `/mcp` so indirect prompt injection in Minecraft logs or server files cannot create tokens, alter roles, or redirect AI settings.
+5. **Network and credential protection:** Outbound provider requests run through `netguard` with HTTP redirects, link-local addresses, and cloud metadata IPs always blocked. Loopback and LAN endpoints stay blocked unless `ai.allow_private_endpoints` is enabled on the server. Testing a draft `base_url` that differs from the saved endpoint never sends the saved API key.
+6. **Audit provenance:** Actions triggered by DiscoAI are recorded in the server activity ledger as `discoai:<username>` (set via an internal context marker that external HTTP headers cannot spoof), and each tool invocation and approval decision is written to the server log.
 
-Additional safeguards:
+## Persistence and disconnect behavior
 
-- **Destructive confirmation:** Any tool marked destructive (`delete_server`, `recreate_server`, `restore_backup`, `delete_file`, `delete_mod`, `api_call_destructive`) pauses execution and displays an inline confirmation card with the exact tool name and JSON arguments. Nothing executes until the user clicks **Approve & Run**.
-- **Global read-only mode:** Turning on `ai.read_only` removes all write and destructive tools from DiscoAI for all users.
-- **No external `/mcp` required:** The in-process MCP bridge works even when `mcp.enabled` is `false`. See [MCP Server](/guides/mcp/) for the full tool catalog.
-- **Credential isolation:** The provider API key stays on the server. Browsers never receive the raw key.
+- **Server-side conversations:** Conversations, messages, and pending tool approvals are persisted per user in SQLite (`ai_conversations`, `ai_messages`, `ai_tool_approvals`). Users can never read or resolve another user's conversations or approvals.
+- **Retention and privacy:** Each user keeps up to `ai.max_conversations_per_user` conversations (default 50), deleting a user removes all of their AI data, and diagnostic support bundles empty all AI tables completely alongside `sessions`.
+- **Clean cancel on disconnect:** Closing the tab or refreshing during a streaming turn cancels the active model request, closes any unfinished tool calls cleanly as cancelled, and persists partial progress so the conversation remains usable without orphaned tool calls.
 
-## Capabilities and chat storage
+## Troubleshooting
 
-- **Live page context:** DiscoAI receives the current route, active tab, open server metadata (status, Minecraft version, loader, player count), and active file path in the background so questions about "this server" target the view you already have open.
-- **Full API and docs access:** DiscoAI has direct access to all curated server, console, file, property, mod, task, module, diagnostic, and proxy tools, the `api_*` dynamic tools for all 15 `discopanel.v1` services, and `search_docs` / `read_doc` over DiscoPanel's embedded documentation.
-- **Live activity and reasoning:** While a turn runs, the sidebar displays phase status (`Connecting tools`, `Thinking`, `Running <tool>`, `Analyzing tool results`), streaming thought blocks when provided by the model, expandable tool arguments and outputs, and refreshes the open view automatically after mutating actions.
-- **Per-user chat history:** Conversations are stored locally in the browser (`localStorage`), keyed by DiscoPanel user ID (`discopanel_ai_v1_<userId>`), so users on the same browser keep separate histories and no chat logs are written to the DiscoPanel database.
+- **"Private and loopback AI endpoints are disabled"**: DiscoPanel blocks localhost and LAN provider URLs by default to prevent SSRF. Set `ai.allow_private_endpoints: true` in `config.yaml` or `DISCOPANEL_AI_ALLOW_PRIVATE_ENDPOINTS=true` on the host, then restart the panel. Cloud metadata and link-local addresses remain blocked even when private endpoints are enabled.
+- **API key field is locked in the WebUI**: `DISCOPANEL_AI_API_KEY` or `ai.api_key` is set in the server environment or `config.yaml`. Update the key there instead; DiscoPanel keeps env-managed keys in memory only and does not write them to SQLite.
+- **Testing a new base URL fails with HTTP 401**: When you test or fetch models against a draft base URL that differs from the saved endpoint, DiscoPanel never sends the saved API key to the new host. Paste the key for the new endpoint into the API key field before testing.
+- **Mutating tools are missing for a user**: Check that global `ai.read_only` is off and that the user's role has both the DiscoAI capability (`DiscoAI: Write` or `DiscoAI: Execute`) and the underlying panel permission (such as `Files: Update` or `Servers: Command`) in **Settings > Roles**.

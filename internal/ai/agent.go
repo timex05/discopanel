@@ -9,43 +9,31 @@ import (
 	"time"
 
 	"github.com/discohaus/discopanel/internal/mcp"
+	"github.com/discohaus/discopanel/pkg/logger"
+	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const (
-	maxToolResultChars = 32 * 1024
-)
-
-// ResumeDecision carries a user's Approve/Cancel choice for a paused destructive tool call.
-type ResumeDecision struct {
-	CallID   string `json:"call_id"`
-	Approved bool   `json:"approved"`
-}
-
-// RunRequest holds inputs for one DiscoAI chat turn (or approval resume).
-type RunRequest struct {
-	Messages       []Message       `json:"messages"`
-	Context        *PageContext    `json:"context,omitempty"`
-	ResumeDecision *ResumeDecision `json:"resume_decision,omitempty"`
-}
-
-// Event is a single server-sent event streamed to the WebUI sidebar.
+// Event is one structured stream event emitted to the ConnectRPC caller.
 type Event struct {
-	Type        string          `json:"type"`
-	Text        string          `json:"text,omitempty"`
-	CallID      string          `json:"call_id,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	Title       string          `json:"title,omitempty"`
-	Arguments   json.RawMessage `json:"arguments,omitempty"`
-	Result      string          `json:"result,omitempty"`
-	IsError     bool            `json:"is_error,omitempty"`
-	Mutated     bool            `json:"mutated,omitempty"`
-	Destructive bool            `json:"destructive,omitempty"`
-	DurationMs  int64           `json:"duration_ms,omitempty"`
-	ToolCalls   []ToolCall      `json:"tool_calls,omitempty"`
-	Step        int             `json:"step,omitempty"`
-	Status      string          `json:"status,omitempty"`
-	Message     string          `json:"message,omitempty"`
+	Type             string
+	ConversationID   string
+	Title            string
+	Text             string
+	CallID           string
+	Name             string
+	ToolTitle        string
+	Arguments        json.RawMessage
+	Result           string
+	IsError          bool
+	Mutated          bool
+	Destructive      bool
+	Capability       string
+	DurationMs       int64
+	PendingApprovals []*v1.PendingAIToolApproval
+	Step             int
+	Status           string
+	Message          string
 }
 
 type toolMeta struct {
@@ -53,36 +41,55 @@ type toolMeta struct {
 	title       string
 	readOnly    bool
 	destructive bool
+	capability  mcp.Capability
 }
 
-// RunAgent executes the streaming LLM + in-process MCP tool loop.
-func RunAgent(
+type agentDeps struct {
+	provider Provider
+	bridge   *mcp.Bridge
+	convs    *ConversationStore
+	log      *logger.Logger
+}
+
+// runAgentLoop connects an in-process MCP session scoped by caps, runs the LLM + tool loop,
+// persists every turn cleanly to SQLite, batches mutating tool approvals per step, and guarantees
+// zero orphaned tool_calls on disconnect or error.
+func runAgentLoop(
 	ctx context.Context,
-	provider Provider,
-	bridge *mcp.Bridge,
+	deps agentDeps,
 	caller mcp.Caller,
+	caps mcp.CapabilitySet,
 	cfg Settings,
-	req RunRequest,
+	conv *v1.AIConversation,
+	resolvedCtx *ResolvedPageContext,
+	claimedApprovals []ResolvedApproval,
+	remainingApprovals []*v1.AIToolApproval,
 	emit func(Event) error,
 ) error {
-	if provider == nil {
+	if deps.provider == nil {
 		return errors.New("AI provider is not initialized")
 	}
-	if bridge == nil {
+	if deps.bridge == nil {
 		return errors.New("MCP bridge is not initialized")
 	}
+	if deps.convs == nil {
+		return errors.New("conversation store is not initialized")
+	}
+
+	turnCtx, cancelTurn := context.WithTimeout(ctx, cfg.TurnTimeout)
+	defer cancelTurn()
 
 	if err := emit(Event{Type: "status", Status: "connecting", Message: "Connecting tools…"}); err != nil {
 		return err
 	}
 
-	session, err := bridge.Connect(ctx, caller, cfg.ReadOnly)
+	session, err := deps.bridge.Connect(turnCtx, caller, caps)
 	if err != nil {
 		return fmt.Errorf("failed to connect MCP session: %w", err)
 	}
 	defer session.Close()
 
-	toolsResult, err := session.Client.ListTools(ctx, nil)
+	toolsResult, err := session.Client.ListTools(turnCtx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to list MCP tools: %w", err)
 	}
@@ -111,33 +118,80 @@ func RunAgent(
 				destructive = *t.Annotations.DestructiveHint
 			}
 		}
+		capKind := classifyToolMetaCapability(t.Name, readOnly)
 		toolDefs = append(toolDefs, def)
 		toolIndex[t.Name] = toolMeta{
 			def:         def,
 			title:       title,
 			readOnly:    readOnly,
 			destructive: destructive,
+			capability:  capKind,
 		}
 	}
 
-	systemPrompt := BuildSystemPrompt(caller.User, req.Context, cfg)
-	messages := make([]Message, len(req.Messages))
-	copy(messages, req.Messages)
+	// If resuming from server-tracked tool approvals, execute/reject the claimed decisions first.
+	if len(claimedApprovals) > 0 {
+		for idx, item := range claimedApprovals {
+			rec := item.Record
+			meta, exists := toolIndex[rec.ToolName]
+			title := rec.ToolTitle
+			if title == "" && exists {
+				title = meta.title
+			}
+			if title == "" {
+				title = rec.ToolName
+			}
 
-	// Handle pause-and-resume for a previously awaiting destructive tool call.
-	if req.ResumeDecision != nil && req.ResumeDecision.CallID != "" {
-		pendingCalls, err := collectUnansweredToolCalls(messages)
-		if err != nil {
-			return err
+			if !item.Approved {
+				const declinedMsg = "Tool execution was declined by the user."
+				auditLogTool(deps.log, caller.User, conv.Id, rec.ToolName, rec.Capability, "declined", 0, true)
+				if err := persistToolMessage(turnCtx, deps.convs, caller.User.Id, conv.Id, rec.ToolCallId, rec.ToolName, title, declinedMsg, true, 0); err != nil {
+					return err
+				}
+				if err := emit(Event{
+					Type:        "tool_result",
+					CallID:      rec.ToolCallId,
+					Name:        rec.ToolName,
+					ToolTitle:   title,
+					Result:      declinedMsg,
+					IsError:     true,
+					Destructive: rec.Destructive,
+					Capability:  rec.Capability,
+				}); err != nil {
+					// Persist cancelled results for any remaining claimed items before exiting on disconnect.
+					cancelUnprocessedApprovals(deps.convs, caller.User.Id, conv.Id, claimedApprovals[idx+1:])
+					return err
+				}
+				continue
+			}
+
+			if err := runSingleTool(turnCtx, deps, session, caller, caps, cfg, conv.Id, toolIndex, ToolCall{
+				ID:        rec.ToolCallId,
+				Name:      rec.ToolName,
+				Arguments: json.RawMessage(rec.ArgumentsJson),
+			}, true, emit); err != nil {
+				cancelUnprocessedApprovals(deps.convs, caller.User.Id, conv.Id, claimedApprovals[idx+1:])
+				return err
+			}
 		}
-		paused, err := executeToolCalls(ctx, session, toolIndex, pendingCalls, req.ResumeDecision, &messages, emit)
-		if err != nil {
-			return err
-		}
-		if paused {
+
+		// If the user only decided a subset of a batch, pause again for the remaining pending approvals.
+		if len(remainingApprovals) > 0 {
+			protoRem := make([]*v1.PendingAIToolApproval, 0, len(remainingApprovals))
+			for _, rem := range remainingApprovals {
+				protoRem = append(protoRem, storedToProtoApproval(rem))
+			}
+			if err := emit(Event{
+				Type:             "approval_required",
+				PendingApprovals: protoRem,
+			}); err != nil {
+				return err
+			}
 			return emit(Event{Type: "done", Status: "awaiting_approval"})
 		}
 	}
+
+	systemPrompt := BuildSystemPrompt(caller.User, resolvedCtx, cfg, caps)
 
 	maxSteps := cfg.MaxSteps
 	if maxSteps < MinMaxSteps {
@@ -158,49 +212,222 @@ func RunAgent(
 			return err
 		}
 
-		turn, err := provider.StreamChat(ctx, ChatRequest{
-			System:   systemPrompt,
-			Messages: messages,
-			Tools:    toolDefs,
-			Model:    cfg.Model,
-		}, func(delta StreamDelta) error {
+		wireMessages, err := deps.convs.LoadWireMessages(turnCtx, caller.User.Id, conv.Id)
+		if err != nil {
+			return fmt.Errorf("failed to load conversation history: %w", err)
+		}
+		trimmedMessages := trimHistoryForBudget(wireMessages, maxHistoryBudgetBytes)
+
+		var (
+			thinkingStart time.Time
+			thinkingMs    int64
+			partialText   strings.Builder
+			partialThink  strings.Builder
+		)
+
+		turn, err := streamWithGuardrails(turnCtx, deps.provider, ChatRequest{
+			System:    systemPrompt,
+			Messages:  trimmedMessages,
+			Tools:     toolDefs,
+			Model:     cfg.Model,
+			MaxTokens: cfg.MaxTokens,
+		}, cfg.StreamIdleTimeout, func(delta StreamDelta) error {
 			if delta.Thinking != "" {
+				if thinkingStart.IsZero() {
+					thinkingStart = time.Now()
+				}
+				partialThink.WriteString(delta.Thinking)
 				if err := emit(Event{Type: "thinking_delta", Text: delta.Thinking}); err != nil {
 					return err
 				}
 			}
 			if delta.Text != "" {
+				if !thinkingStart.IsZero() {
+					thinkingMs += time.Since(thinkingStart).Milliseconds()
+					thinkingStart = time.Time{}
+				}
+				partialText.WriteString(delta.Text)
 				if err := emit(Event{Type: "text_delta", Text: delta.Text}); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
+		if !thinkingStart.IsZero() {
+			thinkingMs += time.Since(thinkingStart).Milliseconds()
+		}
+
 		if err != nil {
+			// Persist partial assistant output on disconnect/cancel without orphaned tool_calls.
+			if partialText.Len() > 0 || partialThink.Len() > 0 {
+				saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = deps.convs.AppendMessage(saveCtx, &v1.AIMessage{
+					ConversationId: conv.Id,
+					UserId:         caller.User.Id,
+					Role:           "assistant",
+					Content:        partialText.String(),
+					Thinking:       partialThink.String(),
+					ThinkingMs:     thinkingMs,
+				})
+				cancelSave()
+			}
 			return err
 		}
 
-		assistantMsg := Message{
-			Role:      "assistant",
-			Content:   turn.Text,
-			Thinking:  turn.Thinking,
-			ToolCalls: turn.ToolCalls,
+		var toolCallsJSON string
+		if len(turn.ToolCalls) > 0 {
+			if b, err := json.Marshal(turn.ToolCalls); err == nil {
+				toolCallsJSON = string(b)
+			}
 		}
-		messages = append(messages, assistantMsg)
+
+		assistantMsg := &v1.AIMessage{
+			ConversationId: conv.Id,
+			UserId:         caller.User.Id,
+			Role:           "assistant",
+			Content:        turn.Text,
+			Thinking:       turn.Thinking,
+			ThinkingMs:     thinkingMs,
+			ToolCallsJson:  toolCallsJSON,
+		}
+		if err := deps.convs.AppendMessage(turnCtx, assistantMsg); err != nil {
+			return fmt.Errorf("failed to save assistant message: %w", err)
+		}
 
 		if len(turn.ToolCalls) == 0 {
 			return emit(Event{Type: "done", Status: "completed"})
 		}
 
-		if err := emit(Event{Type: "assistant_turn", ToolCalls: turn.ToolCalls}); err != nil {
-			return err
+		// Batch approval policy:
+		// 1. Classify every tool call in this step.
+		// 2. Run read-only calls and immediate policy rejections first.
+		// 3. Collect all permitted mutating calls into one batch approval pause.
+		type classifiedCall struct {
+			tc               ToolCall
+			capKind          mcp.Capability
+			requiresApproval bool
+			destructive      bool
+			policyErr        error
+		}
+		classified := make([]classifiedCall, 0, len(turn.ToolCalls))
+		var readOrErrorCalls []classifiedCall
+		var approvalCalls []classifiedCall
+
+		for _, tc := range turn.ToolCalls {
+			meta, exists := toolIndex[tc.Name]
+			argsMap := parseArgumentsMap(tc.Arguments)
+			capKind, reqApproval, destructive, policyErr := evaluateInvocationPolicy(
+				deps.bridge.Catalog(), caps, tc.Name, argsMap, meta, exists,
+			)
+			item := classifiedCall{
+				tc:               tc,
+				capKind:          capKind,
+				requiresApproval: reqApproval,
+				destructive:      destructive,
+				policyErr:        policyErr,
+			}
+			classified = append(classified, item)
+			if policyErr != nil || !reqApproval {
+				readOrErrorCalls = append(readOrErrorCalls, item)
+			} else {
+				approvalCalls = append(approvalCalls, item)
+			}
 		}
 
-		paused, err := executeToolCalls(ctx, session, toolIndex, turn.ToolCalls, nil, &messages, emit)
-		if err != nil {
-			return err
+		// Track which tool call IDs have already received a persisted tool result message.
+		completedIDs := make(map[string]bool, len(turn.ToolCalls))
+		cancelRemainingToolCalls := func() {
+			saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelSave()
+			for _, item := range classified {
+				if completedIDs[item.tc.ID] {
+					continue
+				}
+				meta := toolIndex[item.tc.Name]
+				title := meta.title
+				if title == "" {
+					title = item.tc.Name
+				}
+				_ = persistToolMessage(saveCtx, deps.convs, caller.User.Id, conv.Id, item.tc.ID, item.tc.Name, title, "Tool execution was cancelled due to disconnect or interruption.", true, 0)
+			}
 		}
-		if paused {
+
+		for _, item := range readOrErrorCalls {
+			if item.policyErr != nil {
+				meta := toolIndex[item.tc.Name]
+				title := meta.title
+				if title == "" {
+					title = item.tc.Name
+				}
+				errText := item.policyErr.Error()
+				auditLogTool(deps.log, caller.User, conv.Id, item.tc.Name, string(item.capKind), "denied", 0, true)
+				if err := persistToolMessage(turnCtx, deps.convs, caller.User.Id, conv.Id, item.tc.ID, item.tc.Name, title, errText, true, 0); err != nil {
+					cancelRemainingToolCalls()
+					return err
+				}
+				completedIDs[item.tc.ID] = true
+				if err := emit(Event{
+					Type:       "tool_result",
+					CallID:     item.tc.ID,
+					Name:       item.tc.Name,
+					ToolTitle:  title,
+					Result:     errText,
+					IsError:    true,
+					Capability: string(item.capKind),
+				}); err != nil {
+					cancelRemainingToolCalls()
+					return err
+				}
+				continue
+			}
+
+			if err := runSingleTool(turnCtx, deps, session, caller, caps, cfg, conv.Id, toolIndex, item.tc, false, emit); err != nil {
+				completedIDs[item.tc.ID] = true // runSingleTool already persisted or failed before emit
+				cancelRemainingToolCalls()
+				return err
+			}
+			completedIDs[item.tc.ID] = true
+		}
+
+		if len(approvalCalls) > 0 {
+			specs := make([]PendingApprovalSpec, 0, len(approvalCalls))
+			for _, item := range approvalCalls {
+				meta := toolIndex[item.tc.Name]
+				title := meta.title
+				if title == "" {
+					title = item.tc.Name
+				}
+				specs = append(specs, PendingApprovalSpec{
+					CallID:        item.tc.ID,
+					Name:          item.tc.Name,
+					Title:         title,
+					ArgumentsJSON: string(item.tc.Arguments),
+					Capability:    string(item.capKind),
+					Destructive:   item.destructive,
+				})
+			}
+
+			records, err := deps.convs.CreatePendingApprovals(turnCtx, caller.User.Id, conv.Id, assistantMsg.Id, specs, cfg.ApprovalTTL)
+			if err != nil {
+				cancelRemainingToolCalls()
+				return err
+			}
+
+			protoPending := make([]*v1.PendingAIToolApproval, 0, len(records))
+			for _, rec := range records {
+				protoPending = append(protoPending, storedToProtoApproval(rec))
+			}
+
+			if err := emit(Event{
+				Type:             "approval_required",
+				PendingApprovals: protoPending,
+			}); err != nil {
+				// Client disconnected before seeing the approval prompt: cancel pending approvals cleanly.
+				saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = deps.convs.CancelPendingApprovals(saveCtx, caller.User.Id, conv.Id, "Tool approval was cancelled due to disconnect.")
+				cancelSave()
+				return err
+			}
 			return emit(Event{Type: "done", Status: "awaiting_approval"})
 		}
 	}
@@ -212,154 +439,169 @@ func RunAgent(
 	})
 }
 
-func executeToolCalls(
+func runSingleTool(
 	ctx context.Context,
+	deps agentDeps,
 	session *mcp.Session,
+	caller mcp.Caller,
+	caps mcp.CapabilitySet,
+	cfg Settings,
+	convID string,
 	toolIndex map[string]toolMeta,
-	calls []ToolCall,
-	decision *ResumeDecision,
-	messages *[]Message,
+	tc ToolCall,
+	approved bool,
 	emit func(Event) error,
-) (paused bool, err error) {
-	for _, tc := range calls {
-		meta, exists := toolIndex[tc.Name]
-		title := tc.Name
-		if exists && meta.title != "" {
-			title = meta.title
+) error {
+	meta, exists := toolIndex[tc.Name]
+	title := tc.Name
+	if exists && meta.title != "" {
+		title = meta.title
+	}
+
+	argsMap := parseArgumentsMap(tc.Arguments)
+	capKind, _, destructive, policyErr := evaluateInvocationPolicy(deps.bridge.Catalog(), caps, tc.Name, argsMap, meta, exists)
+	if policyErr != nil {
+		errText := policyErr.Error()
+		auditLogTool(deps.log, caller.User, convID, tc.Name, string(capKind), "denied", 0, true)
+		if err := persistToolMessage(ctx, deps.convs, caller.User.Id, convID, tc.ID, tc.Name, title, errText, true, 0); err != nil {
+			return err
 		}
-
-		// If this call matches an explicit resume decision, honor it without pausing again.
-		if decision != nil && tc.ID == decision.CallID {
-			if !decision.Approved {
-				const cancelledMsg = "Tool execution was cancelled by the user."
-				if err := emit(Event{
-					Type:        "tool_result",
-					CallID:      tc.ID,
-					Name:        tc.Name,
-					Title:       title,
-					Result:      cancelledMsg,
-					IsError:     true,
-					Destructive: meta.destructive,
-				}); err != nil {
-					return false, err
-				}
-				*messages = append(*messages, Message{
-					Role:       "tool",
-					ToolCallID: tc.ID,
-					ToolName:   tc.Name,
-					Content:    cancelledMsg,
-					IsError:    true,
-				})
-				decision = nil
-				continue
-			}
-			decision = nil
-		} else if exists && meta.destructive {
-			// Pause before running any unapproved destructive tool call.
-			if err := emit(Event{
-				Type:        "approval_required",
-				CallID:      tc.ID,
-				Name:        tc.Name,
-				Title:       title,
-				Arguments:   tc.Arguments,
-				Destructive: true,
-			}); err != nil {
-				return false, err
-			}
-			return true, nil
-		}
-
-		if err := emit(Event{
-			Type:        "tool_start",
-			CallID:      tc.ID,
-			Name:        tc.Name,
-			Title:       title,
-			Arguments:   tc.Arguments,
-			Destructive: meta.destructive,
-		}); err != nil {
-			return false, err
-		}
-
-		start := time.Now()
-		var resultText string
-		var isErr bool
-
-		if !exists {
-			isErr = true
-			resultText = fmt.Sprintf("Tool %q is not available for your current role or mode.", tc.Name)
-		} else {
-			argsMap := parseArgumentsMap(tc.Arguments)
-			res, callErr := session.Client.CallTool(ctx, &sdkmcp.CallToolParams{
-				Name:      tc.Name,
-				Arguments: argsMap,
-			})
-			if callErr != nil {
-				isErr = true
-				resultText = callErr.Error()
-			} else {
-				isErr = res.IsError
-				resultText = formatToolResult(res)
-			}
-		}
-
-		durationMs := time.Since(start).Milliseconds()
-		truncated := truncateText(resultText, maxToolResultChars)
-		mutated := exists && !meta.readOnly && !isErr
-
-		if err := emit(Event{
+		return emit(Event{
 			Type:        "tool_result",
 			CallID:      tc.ID,
 			Name:        tc.Name,
-			Title:       title,
-			Result:      truncated,
-			IsError:     isErr,
-			Mutated:     mutated,
-			Destructive: meta.destructive,
-			DurationMs:  durationMs,
-		}); err != nil {
-			return false, err
-		}
-
-		*messages = append(*messages, Message{
-			Role:       "tool",
-			ToolCallID: tc.ID,
-			ToolName:   tc.Name,
-			Content:    truncated,
-			IsError:    isErr,
+			ToolTitle:   title,
+			Result:      errText,
+			IsError:     true,
+			Destructive: destructive,
+			Capability:  string(capKind),
 		})
 	}
-	return false, nil
+
+	if err := emit(Event{
+		Type:        "tool_start",
+		CallID:      tc.ID,
+		Name:        tc.Name,
+		ToolTitle:   title,
+		Arguments:   tc.Arguments,
+		Destructive: destructive,
+		Capability:  string(capKind),
+	}); err != nil {
+		saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = persistToolMessage(saveCtx, deps.convs, caller.User.Id, convID, tc.ID, tc.Name, title, "Tool execution was cancelled before starting.", true, 0)
+		cancelSave()
+		return err
+	}
+
+	timeout := toolTimeout(tc.Name, cfg)
+	callCtx, cancelCall := context.WithTimeout(ctx, timeout)
+	defer cancelCall()
+
+	start := time.Now()
+	res, callErr := session.Client.CallTool(callCtx, &sdkmcp.CallToolParams{
+		Name:      tc.Name,
+		Arguments: argsMap,
+	})
+	durationMs := time.Since(start).Milliseconds()
+
+	var (
+		rawResult string
+		isErr     bool
+	)
+	if callErr != nil {
+		isErr = true
+		if errors.Is(callErr, context.DeadlineExceeded) {
+			rawResult = fmt.Sprintf("Tool %q timed out after %s.", tc.Name, timeout)
+		} else if errors.Is(callErr, context.Canceled) {
+			rawResult = "Tool execution was cancelled."
+		} else {
+			rawResult = callErr.Error()
+		}
+	} else {
+		isErr = res.IsError
+		rawResult = formatToolResult(res)
+	}
+
+	truncated := truncateUTF8(rawResult, maxToolResultBytes)
+	wireResult := truncated
+	if !isErr {
+		wireResult = wrapUntrustedOutput(tc.Name, truncated)
+	}
+
+	outcome := "completed"
+	if approved {
+		outcome = "approved_executed"
+	}
+	if isErr {
+		outcome = "error"
+	}
+	auditLogTool(deps.log, caller.User, convID, tc.Name, string(capKind), outcome, durationMs, isErr)
+
+	// Persist even if parent ctx just canceled so the conversation stays pair-valid.
+	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	err := persistToolMessage(saveCtx, deps.convs, caller.User.Id, convID, tc.ID, tc.Name, title, wireResult, isErr, durationMs)
+	cancelSave()
+	if err != nil {
+		return err
+	}
+
+	mutated := capKind != mcp.CapabilityRead && !isErr
+	return emit(Event{
+		Type:        "tool_result",
+		CallID:      tc.ID,
+		Name:        tc.Name,
+		ToolTitle:   title,
+		Result:      truncated,
+		IsError:     isErr,
+		Mutated:     mutated,
+		Destructive: destructive,
+		Capability:  string(capKind),
+		DurationMs:  durationMs,
+	})
 }
 
-func collectUnansweredToolCalls(messages []Message) ([]ToolCall, error) {
-	lastAssistantIdx := -1
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "assistant" && len(messages[i].ToolCalls) > 0 {
-			lastAssistantIdx = i
-			break
-		}
-	}
-	if lastAssistantIdx < 0 {
-		return nil, errors.New("no pending tool calls found to resume")
-	}
+func persistToolMessage(
+	ctx context.Context,
+	convs *ConversationStore,
+	userID, convID, callID, toolName, toolTitle, content string,
+	isError bool,
+	durationMs int64,
+) error {
+	return convs.AppendMessage(ctx, &v1.AIMessage{
+		ConversationId: convID,
+		UserId:         userID,
+		Role:           "tool",
+		Content:        content,
+		ToolCallId:     callID,
+		ToolName:       toolName,
+		ToolTitle:      toolTitle,
+		IsError:        isError,
+		DurationMs:     durationMs,
+	})
+}
 
-	answered := make(map[string]bool)
-	for i := lastAssistantIdx + 1; i < len(messages); i++ {
-		if messages[i].Role == "tool" && messages[i].ToolCallID != "" {
-			answered[messages[i].ToolCallID] = true
-		}
+func cancelUnprocessedApprovals(convs *ConversationStore, userID, convID string, items []ResolvedApproval) {
+	if len(items) == 0 {
+		return
 	}
+	saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, item := range items {
+		rec := item.Record
+		_ = persistToolMessage(saveCtx, convs, userID, convID, rec.ToolCallId, rec.ToolName, rec.ToolTitle, "Tool execution was cancelled due to disconnect.", true, 0)
+	}
+}
 
-	var pending []ToolCall
-	for _, tc := range messages[lastAssistantIdx].ToolCalls {
-		if !answered[tc.ID] {
-			pending = append(pending, tc)
-		}
+func auditLogTool(log *logger.Logger, user *v1.User, convID, toolName, capability, outcome string, durationMs int64, isErr bool) {
+	if log == nil {
+		return
 	}
-	if len(pending) == 0 {
-		return nil, errors.New("all tool calls have already been resolved")
+	username := "unknown"
+	if user != nil && user.Username != "" {
+		username = user.Username
 	}
-	return pending, nil
+	log.Info("DiscoAI audit user=%s conversation=%s tool=%s capability=%s outcome=%s duration_ms=%d error=%t",
+		username, convID, toolName, capability, outcome, durationMs, isErr)
 }
 
 func extractSchemaMap(raw any) map[string]any {
@@ -412,11 +654,4 @@ func formatToolResult(res *sdkmcp.CallToolResult) string {
 		}
 	}
 	return "{}"
-}
-
-func truncateText(s string, maxChars int) string {
-	if len(s) <= maxChars {
-		return s
-	}
-	return s[:maxChars] + "\n...[truncated]"
 }

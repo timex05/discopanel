@@ -142,6 +142,8 @@ enum ActionType {
   ACTION_TYPE_STOP = 6 [(value) = {label: "Stop"}];
   ACTION_TYPE_RESTART = 7 [(value) = {label: "Restart"}];
   ACTION_TYPE_COMMAND = 8 [(value) = {label: "Command"}];
+  ACTION_TYPE_WRITE = 9 [(value) = {label: "Write"}];
+  ACTION_TYPE_EXECUTE = 10 [(value) = {label: "Execute"}];
 }
 
 // Id space of a request's object id field

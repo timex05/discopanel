@@ -31,8 +31,23 @@
 		RefreshCw,
 		PlugZap,
 		Shield,
+		Lock,
 		Trash2
 	} from '@lucide/svelte';
+
+	const PROVIDER_LABELS: Record<string, string> = {
+		openai: 'OpenAI-compatible API',
+		anthropic: 'Anthropic Messages API',
+		gemini: 'Google Gemini API',
+		ollama: 'Ollama Native API'
+	};
+
+	const DEFAULT_BASE_URLS: Record<string, string> = {
+		openai: 'https://api.openai.com/v1',
+		anthropic: 'https://api.anthropic.com',
+		gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+		ollama: 'http://localhost:11434'
+	};
 
 	const PRESETS = [
 		{
@@ -48,16 +63,70 @@
 			model: 'claude-sonnet-4-20250514'
 		},
 		{
+			label: 'Google Gemini',
+			provider: 'gemini',
+			baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+			model: 'models/gemini-2.5-flash'
+		},
+		{
+			label: 'Ollama',
+			provider: 'ollama',
+			baseUrl: 'http://localhost:11434',
+			model: 'qwen2.5:14b'
+		},
+		{
 			label: 'OpenRouter',
 			provider: 'openai',
 			baseUrl: 'https://openrouter.ai/api/v1',
 			model: 'anthropic/claude-sonnet-4'
 		},
 		{
-			label: 'Ollama (local)',
+			label: 'DeepSeek',
 			provider: 'openai',
-			baseUrl: 'http://localhost:11434/v1',
-			model: 'qwen2.5:14b'
+			baseUrl: 'https://api.deepseek.com/v1',
+			model: 'deepseek-chat'
+		},
+		{
+			label: 'Groq',
+			provider: 'openai',
+			baseUrl: 'https://api.groq.com/openai/v1',
+			model: 'llama-3.3-70b-versatile'
+		},
+		{
+			label: 'Mistral',
+			provider: 'openai',
+			baseUrl: 'https://api.mistral.ai/v1',
+			model: 'mistral-large-latest'
+		},
+		{
+			label: 'Together',
+			provider: 'openai',
+			baseUrl: 'https://api.together.xyz/v1',
+			model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo'
+		},
+		{
+			label: 'xAI',
+			provider: 'openai',
+			baseUrl: 'https://api.x.ai/v1',
+			model: 'grok-3-mini'
+		},
+		{
+			label: 'LiteLLM',
+			provider: 'openai',
+			baseUrl: 'http://localhost:4000/v1',
+			model: 'gpt-4o-mini'
+		},
+		{
+			label: 'vLLM',
+			provider: 'openai',
+			baseUrl: 'http://localhost:8000/v1',
+			model: 'Qwen/Qwen2.5-14B-Instruct'
+		},
+		{
+			label: 'LM Studio',
+			provider: 'openai',
+			baseUrl: 'http://localhost:1234/v1',
+			model: 'local-model'
 		}
 	] as const;
 
@@ -75,23 +144,25 @@
 	let model = $state('gpt-4o-mini');
 	let systemPrompt = $state('');
 	let maxSteps = $state(12);
+	let maxTokens = $state(8192);
 	let readOnly = $state(false);
 
 	let availableModels = $state<AIModelInfo[]>([]);
 	let testResult = $state<{ ok: boolean; message: string; latencyMs: number } | null>(null);
 
 	let canEdit = $derived($canUpdateSettings);
+	let keyManagedByEnv = $derived(Boolean(config?.apiKeyManagedByEnv));
 
 	let hasChanges = $derived(
 		config != null &&
 			(enabled !== config.enabled ||
 				provider !== config.provider ||
 				baseUrl.trim() !== config.baseUrl ||
-				apiKeyInput.trim() !== '' ||
-				clearApiKey ||
+				(!keyManagedByEnv && (apiKeyInput.trim() !== '' || clearApiKey)) ||
 				model.trim() !== config.model ||
 				systemPrompt.trim() !== config.systemPrompt ||
 				Number(maxSteps) !== config.maxSteps ||
+				Number(maxTokens) !== config.maxTokens ||
 				readOnly !== config.readOnly)
 	);
 
@@ -99,12 +170,13 @@
 		config = res;
 		enabled = res.enabled;
 		provider = res.provider || 'openai';
-		baseUrl = res.baseUrl || 'https://api.openai.com/v1';
+		baseUrl = res.baseUrl || DEFAULT_BASE_URLS[provider] || 'https://api.openai.com/v1';
 		apiKeyInput = '';
 		clearApiKey = false;
 		model = res.model || '';
 		systemPrompt = res.systemPrompt || '';
 		maxSteps = res.maxSteps || 12;
+		maxTokens = res.maxTokens || 8192;
 		readOnly = res.readOnly;
 	}
 
@@ -143,12 +215,15 @@
 				model: model.trim(),
 				systemPrompt: systemPrompt.trim(),
 				maxSteps: Math.max(1, Math.min(25, Math.round(Number(maxSteps) || 12))),
+				maxTokens: Math.max(256, Math.min(131072, Math.round(Number(maxTokens) || 8192))),
 				readOnly
 			});
-			if (clearApiKey) {
-				req.clearApiKey = true;
-			} else if (apiKeyInput.trim()) {
-				req.apiKey = apiKeyInput.trim();
+			if (!keyManagedByEnv) {
+				if (clearApiKey) {
+					req.clearApiKey = true;
+				} else if (apiKeyInput.trim()) {
+					req.apiKey = apiKeyInput.trim();
+				}
 			}
 
 			const res = await rpcClient.ai.updateAIConfig(req);
@@ -173,10 +248,12 @@
 				baseUrl: baseUrl.trim(),
 				model: model.trim()
 			});
-			if (clearApiKey) {
-				req.clearApiKey = true;
-			} else if (apiKeyInput.trim()) {
-				req.apiKey = apiKeyInput.trim();
+			if (!keyManagedByEnv) {
+				if (clearApiKey) {
+					req.clearApiKey = true;
+				} else if (apiKeyInput.trim()) {
+					req.apiKey = apiKeyInput.trim();
+				}
 			}
 			const res = await rpcClient.ai.testAIConnection(req);
 			testResult = {
@@ -205,10 +282,12 @@
 				provider,
 				baseUrl: baseUrl.trim()
 			});
-			if (clearApiKey) {
-				req.clearApiKey = true;
-			} else if (apiKeyInput.trim()) {
-				req.apiKey = apiKeyInput.trim();
+			if (!keyManagedByEnv) {
+				if (clearApiKey) {
+					req.clearApiKey = true;
+				} else if (apiKeyInput.trim()) {
+					req.apiKey = apiKeyInput.trim();
+				}
 			}
 			const res = await rpcClient.ai.listAIModels(req);
 			availableModels = res.models;
@@ -279,7 +358,7 @@
 					id="ai-enabled"
 					controlId="ai-enabled-input"
 					label="Enable DiscoAI"
-					description="Show the DiscoAI sidebar toggle for roles granted DiscoAI access"
+					description="Show the DiscoAI sidebar toggle for roles granted AI Read access"
 					modified={enabled !== config.enabled}
 				>
 					<div class="flex h-9 items-center sm:justify-end">
@@ -300,7 +379,7 @@
 					id="ai-readonly"
 					controlId="ai-readonly-input"
 					label="Global read-only mode"
-					description="Restrict DiscoAI to read-only MCP tools for all users, even admins"
+					description="Disable AI Write and AI Execute across all roles, including admins"
 					modified={readOnly !== config.readOnly}
 				>
 					<div class="flex h-9 items-center sm:justify-end">
@@ -326,9 +405,10 @@
 					Role access is controlled in <strong class="font-medium text-foreground"
 						>Settings &gt; Roles</strong
 					>
-					via the <strong class="font-medium text-foreground">DiscoAI</strong> permission. Every tool
-					call runs under the signed-in user's own RBAC permissions, and destructive actions always pause
-					for explicit in-chat confirmation.
+					via <strong class="font-medium text-foreground">DiscoAI: Read / Write / Execute</strong>,
+					always intersected with the user's regular panel permissions. Every mutating tool pauses
+					for explicit in-chat approval, and identity, token, role, and AI-config mutations are
+					permanently blocked from LLM invocation.
 				</p>
 			</div>
 		</section>
@@ -366,7 +446,7 @@
 					id="ai-provider"
 					controlId="ai-provider-select"
 					label="API protocol"
-					description="Use OpenAI-compatible for OpenAI, OpenRouter, Ollama, LiteLLM, or vLLM"
+					description="Choose the wire protocol adapter (OpenAI-compatible covers OpenRouter, DeepSeek, Groq, Mistral, LiteLLM, vLLM, and LM Studio)"
 					modified={provider !== config.provider}
 				>
 					{#if canEdit}
@@ -375,27 +455,28 @@
 							value={provider}
 							onValueChange={(v) => {
 								if (!v) return;
+								const prevDefault = DEFAULT_BASE_URLS[provider];
 								provider = v;
-								if (v === 'anthropic' && baseUrl === 'https://api.openai.com/v1') {
-									baseUrl = 'https://api.anthropic.com';
-								} else if (v === 'openai' && baseUrl === 'https://api.anthropic.com') {
-									baseUrl = 'https://api.openai.com/v1';
+								if (!baseUrl.trim() || baseUrl.trim() === prevDefault) {
+									baseUrl = DEFAULT_BASE_URLS[v] ?? baseUrl;
 								}
 							}}
 							disabled={saving}
 						>
 							<Select.Trigger id="ai-provider-select" class="h-9 w-full sm:w-64">
-								{provider === 'anthropic' ? 'Anthropic Messages API' : 'OpenAI-compatible API'}
+								{PROVIDER_LABELS[provider] ?? 'OpenAI-compatible API'}
 							</Select.Trigger>
 							<Select.Content>
 								<Select.Item value="openai">OpenAI-compatible API</Select.Item>
 								<Select.Item value="anthropic">Anthropic Messages API</Select.Item>
+								<Select.Item value="gemini">Google Gemini API</Select.Item>
+								<Select.Item value="ollama">Ollama Native API</Select.Item>
 							</Select.Content>
 						</Select.Root>
 					{:else}
 						<div class="flex h-9 items-center sm:justify-end">
 							<Badge variant="secondary">
-								{provider === 'anthropic' ? 'Anthropic' : 'OpenAI-compatible'}
+								{PROVIDER_LABELS[provider] ?? provider}
 							</Badge>
 						</div>
 					{/if}
@@ -405,7 +486,9 @@
 					id="ai-base-url"
 					controlId="ai-base-url-input"
 					label="Endpoint base URL"
-					description="API base URL (localhost and LAN URLs are supported for Ollama/vLLM)"
+					description={config.allowPrivateEndpoints
+						? 'API base URL (private LAN and loopback endpoints are enabled on this host)'
+						: 'Public HTTPS/HTTP API base URL. To use local Ollama or LAN hosts, set DISCOPANEL_AI_ALLOW_PRIVATE_ENDPOINTS=true on the server.'}
 					modified={baseUrl.trim() !== config.baseUrl}
 				>
 					{#if canEdit}
@@ -414,7 +497,7 @@
 							type="url"
 							class="h-9 font-mono text-xs"
 							bind:value={baseUrl}
-							placeholder="https://api.openai.com/v1"
+							placeholder={DEFAULT_BASE_URLS[provider] ?? 'https://api.openai.com/v1'}
 							disabled={saving}
 						/>
 					{:else}
@@ -426,10 +509,19 @@
 					id="ai-api-key"
 					controlId="ai-api-key-input"
 					label="API key"
-					description="Stored server-side and never sent to browsers; optional for local Ollama"
-					modified={apiKeyInput.trim() !== '' || clearApiKey}
+					description={keyManagedByEnv
+						? 'Managed via server config/environment (DISCOPANEL_AI_API_KEY) and kept out of SQLite'
+						: 'Stored server-side and never sent to browsers; optional for local Ollama'}
+					modified={!keyManagedByEnv && (apiKeyInput.trim() !== '' || clearApiKey)}
 				>
-					{#if canEdit}
+					{#if keyManagedByEnv}
+						<div class="flex h-9 items-center gap-2 sm:justify-end">
+							<Badge variant="secondary" class="gap-1 font-mono text-xs">
+								<Lock class="size-3" />
+								Env-managed ({config.apiKeyHint || '****'})
+							</Badge>
+						</div>
+					{:else if canEdit}
 						<div class="space-y-1.5">
 							<div class="flex items-center gap-2">
 								<Input
@@ -543,7 +635,7 @@
 					id="ai-max-steps"
 					controlId="ai-max-steps-input"
 					label="Max tool iterations"
-					description="Maximum MCP tool-calling rounds DiscoAI can take per message (1–25)"
+					description="Maximum MCP tool-calling rounds DiscoAI can take per message (1-25)"
 					modified={Number(maxSteps) !== config.maxSteps}
 				>
 					{#if canEdit}
@@ -562,6 +654,34 @@
 					{:else}
 						<div class="flex h-9 items-center sm:justify-end">
 							<Badge variant="outline">{maxSteps} steps</Badge>
+						</div>
+					{/if}
+				</SettingRow>
+
+				<SettingRow
+					id="ai-max-tokens"
+					controlId="ai-max-tokens-input"
+					label="Max output tokens"
+					description="Maximum output tokens per model response (256-131072, default 8192)"
+					modified={Number(maxTokens) !== config.maxTokens}
+				>
+					{#if canEdit}
+						<div class="flex items-center gap-2 sm:justify-end">
+							<Input
+								id="ai-max-tokens-input"
+								type="number"
+								min="256"
+								max="131072"
+								step="256"
+								class="h-9 w-28"
+								bind:value={maxTokens}
+								disabled={saving}
+							/>
+							<span class="text-xs text-muted-foreground">tokens</span>
+						</div>
+					{:else}
+						<div class="flex h-9 items-center sm:justify-end">
+							<Badge variant="outline">{maxTokens} tokens</Badge>
 						</div>
 					{/if}
 				</SettingRow>
