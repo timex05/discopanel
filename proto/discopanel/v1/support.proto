@@ -10,6 +10,10 @@ option go_package = "github.com/discohaus/discopanel/pkg/proto/discopanel/v1;dis
 
 // Support and diagnostic tools
 service SupportService {
+  // Discover the panel API before signing in.
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse) {
+    option (discopanel.options.v1.perm) = {public: true};
+  }
   // Start building a diagnostic archive, GetSupportBundle carries the result
   rpc GenerateSupportBundle(GenerateSupportBundleRequest) returns (GenerateSupportBundleResponse) {
     option (discopanel.options.v1.perm) = {
@@ -384,4 +388,20 @@ message UpdateTelemetrySettingsRequest {
 // Heartbeat state after the change
 message UpdateTelemetrySettingsResponse {
   GetTelemetrySettingsResponse settings = 1;
+}
+
+// Discovery requires no credentials or parameters.
+message GetCapabilitiesRequest {}
+
+// API contracts and operations supported by this panel build.
+message GetCapabilitiesResponse {
+  // Revision of this discovery response, independent of the panel release.
+  uint32 schema_version = 1;
+  // Supported discopanel.vN contracts. Clients need one revision in common.
+  repeated uint32 supported_api_versions = 2;
+  // Sorted Connect procedure paths. These describe API support only.
+  // Permissions, configuration and server state still govern each call.
+  repeated string capabilities = 3;
+  // Informational release label, empty if unavailable.
+  string version = 4;
 }
