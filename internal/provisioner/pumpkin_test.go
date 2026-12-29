@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestPumpkinConfigMergeAndPreservation(t *testing.T) {
 	dataPath := t.TempDir()
 
 	// Seed an existing pumpkin.toml with custom Bedrock and plugin settings that must survive
-	existing := `
+	existing := `# Custom top comment
 [networking.bedrock]
 enabled = true
 
@@ -103,6 +104,10 @@ max_memory_mb = 128
 	if err != nil {
 		t.Fatalf("read pumpkin.toml failed: %v", err)
 	}
+	if !strings.Contains(string(raw), "# Custom top comment") {
+		t.Fatalf("expected comment to be preserved in pumpkin.toml")
+	}
+
 	var parsed map[string]any
 	if err := toml.Unmarshal(raw, &parsed); err != nil {
 		t.Fatalf("invalid pumpkin.toml: %v\n%s", err, raw)
@@ -150,7 +155,7 @@ max_memory_mb = 128
 	}
 }
 
-func TestInstallPumpkinWithChecksum(t *testing.T) {
+func TestPumpkinFailClosedChecksumAndRuntimeStatePath(t *testing.T) {
 	payload := []byte("#!/bin/sh\necho pumpkin\n")
 	sum := sha256.Sum256(payload)
 	hexSum := hex.EncodeToString(sum[:])
@@ -160,15 +165,25 @@ func TestInstallPumpkinWithChecksum(t *testing.T) {
 		switch r.URL.Path {
 		case "/releases":
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode([]minecraft.PumpkinRelease{{
-				TagName:     "0.3.1+26.4.1-26.70",
-				PublishedAt: time.Now(),
-				Assets: []minecraft.PumpkinAsset{
-					{Name: "pumpkin-X64-Linux", BrowserDownloadURL: srv.URL + "/bin/x64"},
-					{Name: "pumpkin-ARM64-Linux", BrowserDownloadURL: srv.URL + "/bin/arm64"},
-					{Name: "checksums.sha256", BrowserDownloadURL: srv.URL + "/checksums.sha256"},
+			_ = json.NewEncoder(w).Encode([]minecraft.PumpkinRelease{
+				{
+					TagName:     "0.3.1+26.4.1-26.70",
+					PublishedAt: time.Now(),
+					Assets: []minecraft.PumpkinAsset{
+						{Name: "pumpkin-X64-Linux", BrowserDownloadURL: srv.URL + "/bin/x64"},
+						{Name: "pumpkin-ARM64-Linux", BrowserDownloadURL: srv.URL + "/bin/arm64"},
+						{Name: "checksums.sha256", BrowserDownloadURL: srv.URL + "/checksums.sha256"},
+					},
 				},
-			}})
+				{
+					TagName:     "no-checksum",
+					PublishedAt: time.Now(),
+					Assets: []minecraft.PumpkinAsset{
+						{Name: "pumpkin-X64-Linux", BrowserDownloadURL: srv.URL + "/bin/x64"},
+						{Name: "pumpkin-ARM64-Linux", BrowserDownloadURL: srv.URL + "/bin/arm64"},
+					},
+				},
+			})
 		case "/checksums.sha256":
 			_, _ = w.Write([]byte(hexSum + "  pumpkin-X64-Linux\n" + hexSum + "  pumpkin-ARM64-Linux\n"))
 		case "/bin/x64", "/bin/arm64":
@@ -183,14 +198,35 @@ func TestInstallPumpkinWithChecksum(t *testing.T) {
 	minecraft.PumpkinReleasesAPIURL = srv.URL + "/releases"
 	t.Cleanup(func() { minecraft.PumpkinReleasesAPIURL = origURL })
 
-	// Allow loopback download in this unit test via direct downloadClient bypass?
-	// Note: downloadClient uses netguard which blocks loopback unless hub URL, so test finishNativeLaunch + config flow directly
+	p := New(nil, nil, &config.Config{}, nil, logger.New())
+
+	// Fail-closed when checksums.sha256 is absent
+	if _, err := p.fetchPumpkinSHA256(context.Background(), &minecraft.PumpkinDownload{
+		TagName:   "no-checksum",
+		AssetName: "pumpkin-X64-Linux",
+	}); err == nil {
+		t.Fatal("expected fail-closed error when checksums.sha256 is missing")
+	}
+
+	// Binary lives in .discopanel/bin/pumpkin
 	dataPath := t.TempDir()
-	binPath := filepath.Join(dataPath, pumpkinBinaryName)
-	if err := os.WriteFile(binPath, payload, 0755); err != nil {
+	binPath := filepath.Join(dataPath, pumpkinBinaryRel)
+	if err := os.MkdirAll(filepath.Dir(binPath), 0755); err != nil {
 		t.Fatal(err)
 	}
-	p := New(nil, nil, &config.Config{}, nil, logger.New())
+	if err := os.WriteFile(binPath, payload, 0555); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy /data/pumpkin should be cleaned up cleanly
+	legacyPath := filepath.Join(dataPath, legacyPumpkinBinaryRel)
+	if err := os.WriteFile(legacyPath, []byte("old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cleanupLegacyPumpkinBinary(dataPath)
+	if fileExists(legacyPath) {
+		t.Fatal("expected legacy /data/pumpkin to be removed")
+	}
+
 	server := &v1.Server{
 		Id:        "s-pumpkin",
 		Name:      "pumpkin",
@@ -200,7 +236,7 @@ func TestInstallPumpkinWithChecksum(t *testing.T) {
 	}
 	res, err := p.finishNativeLaunch(server, &v1.LaunchSpec{
 		Kind:   v1.LaunchKind_LAUNCH_KIND_BINARY,
-		Binary: pumpkinBinaryName,
+		Binary: pumpkinBinaryRel,
 	}, v1.ModLoader_MOD_LOADER_PUMPKIN, "0.3.1+26.4.1-26.70", "0.3.1+26.4.1-26.70")
 	if err != nil {
 		t.Fatalf("finishNativeLaunch failed: %v", err)
@@ -212,14 +248,22 @@ func TestInstallPumpkinWithChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadLaunchSpec failed: %v", err)
 	}
-	if spec.Kind != v1.LaunchKind_LAUNCH_KIND_BINARY || spec.Binary != pumpkinBinaryName || spec.JavaMajor != 0 {
+	if spec.Kind != v1.LaunchKind_LAUNCH_KIND_BINARY || spec.Binary != pumpkinBinaryRel || spec.JavaMajor != 0 {
 		t.Fatalf("unexpected launch spec: %+v", spec)
 	}
 	if !launchTargetExists(dataPath, spec) {
 		t.Fatal("expected launchTargetExists to be true")
 	}
 
-	// Ensure Pumpkin bypasses EULA gate when already provisioned
+	// Legacy launch spec pointing to root "pumpkin" triggers reinstall migration
+	if !p.needsPumpkinReinstall(context.Background(), server, &v1.LaunchSpec{
+		Kind:   v1.LaunchKind_LAUNCH_KIND_BINARY,
+		Binary: legacyPumpkinBinaryRel,
+	}) {
+		t.Fatal("expected legacy /data/pumpkin launch spec to trigger migration reinstall")
+	}
+
+	// Ensure Pumpkin bypasses EULA gate when already provisioned under .discopanel/bin/pumpkin
 	if err := runtimespec.WriteManifest(dataPath, &v1.Manifest{
 		Version:       1,
 		Loader:        v1.ModLoader_MOD_LOADER_PUMPKIN,

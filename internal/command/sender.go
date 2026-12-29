@@ -273,7 +273,7 @@ func (s *Sender) SendCommand(ctx context.Context, serverID string, command strin
 	agentAvailable := s.agent != nil && s.agent.Connected(serverID)
 
 	// Servers without legacy TCP RCON route commands directly to console stdin
-	if !adapter.For(server.ModLoader).SupportsRCON() {
+	if !adapter.RuntimeFor(server.ModLoader).SupportsRCON() {
 		if agentAvailable {
 			return s.sendViaAgent(ctx, serverID, command)
 		}

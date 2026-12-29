@@ -35,6 +35,8 @@ message MinecraftVersion {
 message GetMinecraftVersionsRequest {
   // Optional loader filter for loaders with their own release catalog
   ModLoader mod_loader = 1;
+  // Include prerelease and rolling tags (e.g. nightly) when supported by the catalog
+  bool include_prereleases = 2;
 }
 
 // All available versions

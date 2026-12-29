@@ -470,17 +470,17 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 		modLoader = v1.ModLoader_MOD_LOADER_VANILLA
 	}
 
-	serverAdapter := adapter.For(modLoader)
+	runtimeProfile := adapter.RuntimeFor(modLoader)
 
-	// Only pin explicit valid tags matching the loader adapter
+	// Only pin explicit valid tags matching the loader runtime profile
 	dockerImage := msg.DockerImage
-	if !docker.IsValidRuntimeTag(dockerImage) || !serverAdapter.IsCompatibleImageTag(dockerImage) {
+	if !docker.IsValidRuntimeTag(dockerImage) || !runtimeProfile.IsCompatibleImageTag(dockerImage) {
 		dockerImage = ""
 	}
 
 	// Java loaders resolve required Java major from Mojang metadata; native loaders skip JVM
 	javaVersion := 0
-	if serverAdapter.RequiresJava() {
+	if runtimeProfile.RequiresJava() {
 		var jerr error
 		javaVersion, jerr = docker.RequiredJavaMajor(msg.McVersion)
 		if jerr != nil {
@@ -554,7 +554,7 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 		server.ModLoader = v1.ModLoader_MOD_LOADER_VANILLA
 	}
 	if server.Memory == 0 {
-		server.Memory = serverAdapter.DefaultMemoryMB()
+		server.Memory = runtimeProfile.DefaultMemoryMB()
 	}
 
 	if err := runtimespec.NormalizeServerMemory(server); err != nil {
@@ -698,34 +698,25 @@ func (s *ServerService) UpdateServer(ctx context.Context, req *connect.Request[v
 		}
 	}
 	if msg.ModLoader != v1.ModLoader_MOD_LOADER_UNSPECIFIED && msg.ModLoader != originalModLoader {
-		oldAdapter := adapter.For(originalModLoader)
-		newAdapter := adapter.For(msg.ModLoader)
+		oldRuntime := adapter.RuntimeFor(originalModLoader)
+		newRuntime := adapter.RuntimeFor(msg.ModLoader)
+		if oldRuntime.IsNative() != newRuntime.IsNative() {
+			return nil, connect.NewError(
+				connect.CodeFailedPrecondition,
+				errors.New("switching between JVM and native server runtimes on an existing server is not supported; create a new server instead"),
+			)
+		}
 		server.ModLoader = msg.ModLoader
 		// Clear modpack link when switching away from pack loaders
 		if minecraft.PackSourceFor(msg.ModLoader) == optionsv1.PackSource_PACK_SOURCE_UNSPECIFIED {
 			server.ModpackId = ""
 			clearModpackState(server)
 		}
-		if oldAdapter.IsNative() != newAdapter.IsNative() {
-			// Clear incompatible runtime tag when switching between native and Java loaders
-			if server.DockerImage != "" && !newAdapter.IsCompatibleImageTag(server.DockerImage) {
-				server.DockerImage = ""
-			}
-			if !newAdapter.RequiresJava() {
-				server.JavaVersion = 0
-			}
-			if err := runtimespec.NormalizeServerMemory(server); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
-			}
-			if err := s.store.SyncServerPropertiesWithServer(ctx, server); err != nil {
-				s.log.Error("Failed to sync server config memory after loader switch: %v", err)
-			}
-		}
 		needsRecreation = true
 	}
 	if msg.McVersion != "" && msg.McVersion != originalMCVersion {
 		server.McVersion = msg.McVersion
-		if adapter.For(server.ModLoader).RequiresJava() {
+		if adapter.RuntimeFor(server.ModLoader).RequiresJava() {
 			if major, err := docker.RequiredJavaMajor(server.McVersion); err == nil {
 				server.JavaVersion = int32(major)
 			}
@@ -736,7 +727,7 @@ func (s *ServerService) UpdateServer(ctx context.Context, req *connect.Request[v
 		if !docker.IsValidRuntimeTag(msg.DockerImage) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown runtime image tag %q", msg.DockerImage))
 		}
-		if !adapter.For(server.ModLoader).IsCompatibleImageTag(msg.DockerImage) {
+		if !adapter.RuntimeFor(server.ModLoader).IsCompatibleImageTag(msg.DockerImage) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("runtime image %q is not compatible with %s", msg.DockerImage, protometa.Name(server.ModLoader)))
 		}
 		server.DockerImage = msg.DockerImage

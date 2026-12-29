@@ -146,6 +146,9 @@ func walkJailDir(jail *os.Root, dir string, visit func(name string, d fs.DirEntr
 	for _, entry := range entries {
 		name := filepath.Join(dir, entry.Name())
 		if err := visit(name, entry); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				continue
+			}
 			return err
 		}
 		if entry.IsDir() {
@@ -155,6 +158,12 @@ func walkJailDir(jail *os.Root, dir string, visit func(name string, d fs.DirEntr
 		}
 	}
 	return nil
+}
+
+// Reports whether rel targets or lives inside the panel runtime state directory (.discopanel).
+func IsRuntimeStateRel(rel string) bool {
+	clean := filepath.Clean(filepath.FromSlash(rel))
+	return clean == ".discopanel" || strings.HasPrefix(clean, ".discopanel"+string(filepath.Separator))
 }
 
 // Opens base as an os.Root, creating it if missing
@@ -754,6 +763,10 @@ func extractArchiveInto(ctx context.Context, archiveName string, archiveFile *os
 		if err != nil {
 			return fmt.Errorf("illegal file path in archive: %s", f.NameInArchive)
 		}
+		// Never overwrite internal runtime state (.discopanel) during archive extraction
+		if IsRuntimeStateRel(rel) {
+			return nil
+		}
 
 		if f.IsDir() {
 			entriesExtracted++
@@ -955,6 +968,9 @@ func createZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 
 	count := 0
 	addFile := func(rel, name string, link bool) error {
+		if IsRuntimeStateRel(rel) {
+			return nil
+		}
 		if skipRel != "" && filepath.Clean(rel) == filepath.Clean(skipRel) {
 			return nil
 		}
@@ -999,6 +1015,9 @@ func createZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 		if err != nil {
 			return count, fmt.Errorf("failed to stat %s: %w", p, err)
 		}
+		if IsRuntimeStateRel(rel) {
+			continue
+		}
 		info, err := jail.Stat(rel)
 		if err != nil {
 			return count, fmt.Errorf("failed to stat %s: %w", p, err)
@@ -1011,6 +1030,12 @@ func createZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 			continue
 		}
 		err = walkJail(jail, rel, func(name string, d fs.DirEntry) error {
+			if IsRuntimeStateRel(name) {
+				if d != nil && d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
 			if skipRel != "" && filepath.Clean(name) == filepath.Clean(skipRel) {
 				return nil
 			}

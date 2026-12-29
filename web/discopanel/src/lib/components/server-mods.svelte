@@ -34,11 +34,12 @@
 	let filterText = $state('');
 	let dragActive = $state(false);
 
+	let isNativeLoader = $derived(!!$loaderInfo(server.modLoader)?.nativeRuntime);
 	let modExtensions = $derived.by(() => {
 		const exts = $loaderInfo(server.modLoader)?.modExtensions;
 		return exts && exts.length > 0 ? exts : ['.jar'];
 	});
-	let acceptedExtensions = $derived([...modExtensions, '.zip']);
+	let acceptedExtensions = $derived(isNativeLoader ? modExtensions : [...modExtensions, '.zip']);
 	let acceptAttr = $derived(acceptedExtensions.join(','));
 	let acceptedLabel = $derived(acceptedExtensions.join(', '));
 

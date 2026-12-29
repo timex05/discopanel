@@ -33,7 +33,7 @@ func (c *Client) DesiredConfigHash(server *v1.Server, serverConfig *v1.ServerPro
 	}
 
 	// V3 includes extra port proxy flags and native runtime flag
-	w("v3", strconv.FormatBool(adapter.For(server.ModLoader).IsNative()))
+	w("v3", strconv.FormatBool(adapter.RuntimeFor(server.ModLoader).IsNative()))
 	for _, e := range buildEnvFromConfig(serverConfig) {
 		w("env", e)
 	}

@@ -86,6 +86,9 @@ func (s *FileService) ListFiles(ctx context.Context, req *connect.Request[v1.Lis
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
+	if _, err := serverRel(server, fullPath); err != nil {
+		return nil, err
+	}
 
 	jail, jerr := os.OpenRoot(server.DataPath)
 	if jerr == nil {
@@ -205,9 +208,9 @@ func (s *FileService) SaveUploadedFile(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
-	destRel, err := filepath.Rel(server.DataPath, filepath.Join(fullPath, targetFilename))
+	destRel, err := serverRel(server, filepath.Join(fullPath, targetFilename))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+		return nil, err
 	}
 	if _, err := files.ResolveUnder(server.DataPath, destRel); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
@@ -249,9 +252,9 @@ func (s *FileService) UpdateFile(ctx context.Context, req *connect.Request[v1.Up
 	}
 
 	// Write safely inside the server data directory
-	rel, err := filepath.Rel(server.DataPath, fullPath)
+	rel, err := serverRel(server, fullPath)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+		return nil, err
 	}
 	if err := files.WriteFileUnder(server.DataPath, rel, msg.Content, 0644); err != nil {
 		s.log.Error("Failed to write file: %v", err)
@@ -441,6 +444,9 @@ func (s *FileService) ExtractArchive(ctx context.Context, req *connect.Request[v
 	if err != nil || destFull == filepath.Clean(server.DataPath) || files.LinkEscapes(server.DataPath, destRel) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extraction destination"))
 	}
+	if _, err := serverRel(server, destFull); err != nil {
+		return nil, err
+	}
 	if linfo, lerr := os.Lstat(destFull); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extraction destination"))
 	}
@@ -516,11 +522,14 @@ func (s *FileService) cleanupExtractions() {
 	}
 }
 
-// Computes relative path inside server dir for safe operations
+// Computes relative path inside server dir and blocks access to internal runtime state (.discopanel)
 func serverRel(server *v1.Server, full string) (string, error) {
 	rel, err := filepath.Rel(server.DataPath, full)
 	if err != nil {
 		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+	}
+	if files.IsRuntimeStateRel(rel) {
+		return "", connect.NewError(connect.CodePermissionDenied, errors.New("access to internal runtime state directory is restricted"))
 	}
 	return rel, nil
 }
@@ -682,8 +691,12 @@ func (s *FileService) CreateArchive(ctx context.Context, req *connect.Request[v1
 	}
 
 	for _, p := range msg.Paths {
-		if _, err := files.ResolveUnder(server.DataPath, p); err != nil {
+		full, err := files.ResolveUnder(server.DataPath, p)
+		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid path: %s", p))
+		}
+		if _, err := serverRel(server, full); err != nil {
+			return nil, err
 		}
 	}
 
@@ -738,8 +751,12 @@ func (s *FileService) DownloadArchive(ctx context.Context, req *connect.Request[
 	}
 
 	for _, p := range msg.Paths {
-		if _, err := files.ResolveUnder(server.DataPath, p); err != nil {
+		full, err := files.ResolveUnder(server.DataPath, p)
+		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid path: %s", p))
+		}
+		if _, err := serverRel(server, full); err != nil {
+			return nil, err
 		}
 	}
 
@@ -973,6 +990,9 @@ func (s *FileService) listDirectory(jail *os.Root, path, basePath string) ([]*v1
 		}
 
 		relPath, _ := filepath.Rel(basePath, filepath.Join(path, entry.Name()))
+		if files.IsRuntimeStateRel(relPath) {
+			continue
+		}
 
 		fileInfo := &v1.FileInfo{
 			Name:       entry.Name(),
@@ -1007,6 +1027,9 @@ func (s *FileService) listDirectoryTree(jail *os.Root, path, basePath string, de
 		}
 
 		relPath, _ := filepath.Rel(basePath, filepath.Join(path, entry.Name()))
+		if files.IsRuntimeStateRel(relPath) {
+			continue
+		}
 
 		fileInfo := &v1.FileInfo{
 			Name:       entry.Name(),

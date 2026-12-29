@@ -78,7 +78,8 @@
 	let uploadedFavicon = $state('');
 
 	let minecraftVersions = $state<GetMinecraftVersionsResponse | null>(null);
-	let loaderVersionsCache = $state<Record<number, GetMinecraftVersionsResponse>>({});
+	let loaderVersionsCache = $state<Record<string, GetMinecraftVersionsResponse>>({});
+	let includePrereleases = $state(false);
 	let loadingLoaderVersions = $state(false);
 	let modLoaders = $state<ModLoaderInfo[]>([]);
 	let dockerImages = $state<GetDockerImagesResponse | null>(null);
@@ -309,25 +310,35 @@
 		memoryAllocations.filter((a) => a.serverId !== server.id).reduce((sum, a) => sum + a.memory, 0)
 	);
 
+	let currentServerLoaderInfo = $derived(modLoaders.find((l) => l.loader === server.modLoader));
+	let serverIsNative = $derived(!!currentServerLoaderInfo?.nativeRuntime);
+	// Block cross-runtime switches (JVM <-> Native) on existing servers
 	let selectableLoaders = $derived(
-		modLoaders.filter((l) => l.provisionable || l.loader === server.modLoader)
+		modLoaders.filter(
+			(l) => (l.provisionable && !!l.nativeRuntime === serverIsNative) || l.loader === server.modLoader
+		)
 	);
 	let selectedLoaderInfo = $derived(modLoaders.find((l) => l.loader === formData.modLoader));
 	let isNativeLoader = $derived(!!selectedLoaderInfo?.nativeRuntime);
+	let loaderVersionCacheKey = $derived(`${formData.modLoader}:${includePrereleases ? 'pre' : 'stable'}`);
 	let activeVersions = $derived(
-		isNativeLoader ? (loaderVersionsCache[formData.modLoader] ?? null) : minecraftVersions
+		isNativeLoader ? (loaderVersionsCache[loaderVersionCacheKey] ?? null) : minecraftVersions
 	);
 	let matchingDockerImages = $derived(
 		getUniqueDockerImages(dockerImages?.images || []).filter((img) => img.native === isNativeLoader)
 	);
 	let loaderDisplay = $derived(selectedLoaderInfo?.displayName || 'Select a mod loader');
 
-	async function ensureLoaderVersions(loader: number) {
-		if (loaderVersionsCache[loader]) return loaderVersionsCache[loader];
+	async function ensureLoaderVersions(loader: number, withPrereleases: boolean = includePrereleases) {
+		const key = `${loader}:${withPrereleases ? 'pre' : 'stable'}`;
+		if (loaderVersionsCache[key]) return loaderVersionsCache[key];
 		loadingLoaderVersions = true;
 		try {
-			const resp = await rpcClient.minecraft.getMinecraftVersions({ modLoader: loader });
-			loaderVersionsCache = { ...loaderVersionsCache, [loader]: resp };
+			const resp = await rpcClient.minecraft.getMinecraftVersions({
+				modLoader: loader,
+				includePrereleases: withPrereleases
+			});
+			loaderVersionsCache = { ...loaderVersionsCache, [key]: resp };
 			return resp;
 		} catch {
 			notify.error('Failed to load loader versions');
@@ -337,23 +348,21 @@
 		}
 	}
 
+	async function handlePrereleaseToggle(checked: boolean) {
+		includePrereleases = checked;
+		if (isNativeLoader) {
+			await ensureLoaderVersions(formData.modLoader, checked);
+		}
+	}
+
 	async function handleLoaderSelect(value: string) {
 		const picked = selectableLoaders.find((l) => l.name === value);
 		if (!picked) return;
-		const wasNative = isNativeLoader;
-		const nextNative = !!picked.nativeRuntime;
 		formData.modLoader = picked.loader;
-		if (wasNative !== nextNative) {
-			formData.dockerImage = '';
-		}
-		if (nextNative) {
-			const resp = await ensureLoaderVersions(picked.loader);
+		if (picked.nativeRuntime) {
+			const resp = await ensureLoaderVersions(picked.loader, includePrereleases);
 			if (resp && !resp.versions.some((v) => v.id === formData.mcVersion)) {
 				formData.mcVersion = resp.latest || resp.versions[0]?.id || '';
-			}
-		} else if (wasNative && minecraftVersions) {
-			if (!minecraftVersions.versions.some((v) => v.id === formData.mcVersion)) {
-				formData.mcVersion = minecraftVersions.latest || minecraftVersions.versions[0]?.id || '';
 			}
 		}
 	}
@@ -709,6 +718,22 @@
 								{/if}
 							</SelectContent>
 						</Select>
+						{#if isNativeLoader}
+							<div class="mt-2 flex items-center gap-2">
+								<Switch
+									id="include_prereleases_settings"
+									checked={includePrereleases}
+									onCheckedChange={handlePrereleaseToggle}
+									disabled={!stopped || loadingLoaderVersions}
+								/>
+								<Label
+									for="include_prereleases_settings"
+									class="text-xs font-normal text-muted-foreground"
+								>
+									Show prereleases & nightly
+								</Label>
+							</div>
+						{/if}
 					</div>
 
 					<div id="panel-modLoader" class={ring('panel-modLoader')}>

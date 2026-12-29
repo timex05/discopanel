@@ -35,7 +35,7 @@ func NewMinecraftService(store *storage.Store, docker *docker.Client, log *logge
 
 // Lists available Minecraft or loader-specific versions
 func (s *MinecraftService) GetMinecraftVersions(ctx context.Context, req *connect.Request[v1.GetMinecraftVersionsRequest]) (*connect.Response[v1.GetMinecraftVersionsResponse], error) {
-	versions, latest, err := adapter.For(req.Msg.GetModLoader()).ListVersions(ctx)
+	versions, latest, err := adapter.VersionsFor(req.Msg.GetModLoader()).ListVersions(ctx, req.Msg.GetIncludePrereleases())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}

@@ -1,5 +1,5 @@
-// Package adapter encapsulates loader-specific server behavior behind a single
-// panel-side interface so services do not branch on individual mod loaders.
+// Package adapter encapsulates server-software differences behind focused
+// capability interfaces so services only depend on the slice they need.
 package adapter
 
 import (
@@ -14,18 +14,9 @@ import (
 // and whether the capture is complete.
 type LineMatcher = func(line string) (consume bool, done bool)
 
-// TPSProbeSpec describes how to silently poll TPS/MSPT over console stdin when
-// no runtime agent telemetry stream is connected.
-type TPSProbeSpec struct {
-	Command    string
-	NewMatcher func() LineMatcher
-	Parse      func(output string) (tps, mspt float64, ok bool)
-}
-
-// ServerAdapter isolates server-software differences (Java Minecraft vs native
-// servers like Pumpkin) from Docker, provisioner, command, metrics, and RPC code.
-type ServerAdapter interface {
-	// Runtime & container capabilities
+// RuntimeProfile describes container, JVM, protocol, and extension capabilities
+// for a server software implementation.
+type RuntimeProfile interface {
 	IsNative() bool
 	RequiresEULA() bool
 	RequiresJava() bool
@@ -35,19 +26,32 @@ type ServerAdapter interface {
 	SupportsModrinthAutoInstall() bool
 	DefaultMemoryMB() int32
 	IsCompatibleImageTag(tag string) bool
+}
 
-	// Version catalog shown in server creation and settings
-	ListVersions(ctx context.Context) (versions []*v1.MinecraftVersion, latest string, err error)
-
-	// Panel-managed configuration & player list paths
+// ConfigStore reads and writes server configuration and player-list paths.
+type ConfigStore interface {
 	OpsFilePath() string
 	WhitelistFilePath() string
 	WriteServerConfig(server *v1.Server, cfg *v1.ServerProperties, inContainerPort int, mcVersion string) error
 	ReadServerProperties(dataPath string) minecraft.PropertiesFile
+}
 
-	// Console capture & telemetry hooks
+// VersionCatalog provides the installable version list for a server software.
+type VersionCatalog interface {
+	ListVersions(ctx context.Context, includePrereleases bool) (versions []*v1.MinecraftVersion, latest string, err error)
+}
+
+// ConsoleCompletion supplies optional console output matchers for command completion.
+type ConsoleCompletion interface {
 	NewHelpCaptureMatcher() LineMatcher
-	TPSProbe() *TPSProbeSpec
+}
+
+// ServerAdapter composes all adapter facets for registration against a ModLoader.
+type ServerAdapter interface {
+	RuntimeProfile
+	ConfigStore
+	VersionCatalog
+	ConsoleCompletion
 }
 
 var (
@@ -66,7 +70,7 @@ func Register(loader v1.ModLoader, a ServerAdapter) {
 	adapters[loader] = a
 }
 
-// For returns the ServerAdapter for loader, falling back to the standard Java adapter.
+// For returns the full ServerAdapter for loader, falling back to the JVM adapter.
 func For(loader v1.ModLoader) ServerAdapter {
 	mu.RLock()
 	a, ok := adapters[loader]
@@ -76,3 +80,15 @@ func For(loader v1.ModLoader) ServerAdapter {
 	}
 	return defaultAdapter
 }
+
+// RuntimeFor returns the RuntimeProfile for loader.
+func RuntimeFor(loader v1.ModLoader) RuntimeProfile { return For(loader) }
+
+// ConfigFor returns the ConfigStore for loader.
+func ConfigFor(loader v1.ModLoader) ConfigStore { return For(loader) }
+
+// VersionsFor returns the VersionCatalog for loader.
+func VersionsFor(loader v1.ModLoader) VersionCatalog { return For(loader) }
+
+// CompletionFor returns the ConsoleCompletion facet for loader.
+func CompletionFor(loader v1.ModLoader) ConsoleCompletion { return For(loader) }

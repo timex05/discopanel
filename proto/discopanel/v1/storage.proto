@@ -425,10 +425,7 @@ enum ModLoader {
       native_runtime: true
       experimental: true
       mod_extensions: [
-        ".wasm",
-        ".so",
-        ".dll",
-        ".dylib"
+        ".wasm"
       ]
     }
   ];

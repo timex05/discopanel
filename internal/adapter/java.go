@@ -34,7 +34,7 @@ func (JavaAdapter) IsCompatibleImageTag(tag string) bool {
 	return !javaversions.IsNativeTag(tag)
 }
 
-func (JavaAdapter) ListVersions(_ context.Context) ([]*v1.MinecraftVersion, string, error) {
+func (JavaAdapter) ListVersions(_ context.Context, _ bool) ([]*v1.MinecraftVersion, string, error) {
 	allVersionIDs := minecraft.GetAllVersions()
 	versions := make([]*v1.MinecraftVersion, 0, len(allVersionIDs))
 	for _, versionID := range allVersionIDs {
@@ -164,7 +164,6 @@ func (JavaAdapter) ReadServerProperties(dataPath string) minecraft.PropertiesFil
 }
 
 func (JavaAdapter) NewHelpCaptureMatcher() LineMatcher { return nil }
-func (JavaAdapter) TPSProbe() *TPSProbeSpec            { return nil }
 
 // Picks unused management port avoiding game and RCON ports
 func pickManagementPort(props minecraft.PropertiesFile) int {

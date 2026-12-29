@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -186,7 +187,7 @@ func (s *ModService) ListMods(ctx context.Context, req *connect.Request[v1.ListM
 			mods = append(mods, m)
 		}
 	}
-	if adapter.For(server.ModLoader).SupportsCurseForgeModLookup() {
+	if adapter.RuntimeFor(server.ModLoader).SupportsCurseForgeModLookup() {
 		s.applyCFNames(ctx, msg.ServerId, modsDir, mods)
 	}
 
@@ -428,6 +429,11 @@ func (s *ModService) placeMod(ctx context.Context, server *v1.Server, srcPath, n
 	if !minecraft.IsValidModFile(name, server.ModLoader) {
 		return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid file type for this mod loader"))
 	}
+	if strings.EqualFold(filepath.Ext(name), ".wasm") {
+		if err := validateWASMHeader(srcPath); err != nil {
+			return nil, nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+	}
 	modsDir, err := serverModsDir(server)
 	if err != nil {
 		return nil, nil, err
@@ -640,4 +646,22 @@ func isPlainFileName(name string) bool {
 		}
 	}
 	return true
+}
+
+// Validates that an uploaded .wasm file begins with the WebAssembly binary magic header (\x00asm).
+func validateWASMHeader(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return errors.New("failed to inspect uploaded WebAssembly module")
+	}
+	defer f.Close()
+
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return errors.New("uploaded file is not a valid WebAssembly (.wasm) module")
+	}
+	if magic != [4]byte{0x00, 0x61, 0x73, 0x6d} {
+		return errors.New("uploaded file is not a valid WebAssembly (.wasm) module")
+	}
+	return nil
 }

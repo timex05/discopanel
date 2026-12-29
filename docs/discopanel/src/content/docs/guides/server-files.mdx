@@ -13,18 +13,20 @@ Worlds, the `mods` and `plugins` folders, mod configs under `config`, datapacks,
 
 ## What DiscoPanel manages
 
-A few files are generated from your panel settings every time the server starts:
+A few files are generated or patched from your panel settings every time the server starts:
 
-- `server.properties`
-- `eula.txt`
-- `ops.json` and `whitelist.json`
+- `server.properties` (or `pumpkin.toml` for [Pumpkin](/guides/pumpkin/), patched in place while preserving comments and custom sections)
+- `eula.txt` (JVM servers only)
+- `ops.json` and `whitelist.json` (`data/ops.json` and `data/whitelist.json` for Pumpkin)
 - `server-icon.png`
 
 Change these through the server's Properties tab instead of the file editor, because hand edits to them get overwritten on the next start. Entries in `server.properties` that the panel doesn't manage are kept, and you can add your own through the **Custom Server Properties** field.
 
 ## The .discopanel folder
 
-Each server folder contains a `.discopanel` folder where DiscoPanel keeps track of what it has installed. Leave it alone. If it goes missing, the server software gets reinstalled on the next start. Your world and mods would be safe, it just re-downloads things it already had.
+Each server folder contains a `.discopanel` directory for panel runtime state (install manifests, launch specs, agent credentials, exit reports, and verified native binaries under `.discopanel/bin/`). DiscoPanel hides `.discopanel` from the Files tab, blocks direct file operations against it, and excludes it from archive exports and extractions so runtime state and credentials cannot be leaked or overwritten.
+
+If `.discopanel` is removed directly on the host, the server software is reinstalled on the next start without touching your world or mods.
 
 ## Starting fresh
 

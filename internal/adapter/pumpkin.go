@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -19,14 +20,17 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const pumpkinConfigFile = "pumpkin.toml"
+const (
+	pumpkinConfigFile     = "pumpkin.toml"
+	maxPumpkinConfigBytes = 2 << 20
+)
 
 func init() {
 	Register(v1.ModLoader_MOD_LOADER_PUMPKIN, &PumpkinAdapter{})
 }
 
 // PumpkinAdapter translates DiscoPanel's server model to Pumpkin MC's native
-// Rust runtime, TOML configuration, stdin console, and GitHub release catalog.
+// Rust runtime, TOML configuration, MSMP management protocol, and GitHub release catalog.
 type PumpkinAdapter struct{}
 
 var _ ServerAdapter = (*PumpkinAdapter)(nil)
@@ -44,8 +48,8 @@ func (PumpkinAdapter) IsCompatibleImageTag(tag string) bool {
 	return javaversions.IsNativeTag(tag)
 }
 
-func (PumpkinAdapter) ListVersions(ctx context.Context) ([]*v1.MinecraftVersion, string, error) {
-	pumpkinVersions, latest, err := minecraft.GetPumpkinVersions(ctx)
+func (PumpkinAdapter) ListVersions(ctx context.Context, includePrereleases bool) ([]*v1.MinecraftVersion, string, error) {
+	pumpkinVersions, latest, err := minecraft.GetPumpkinVersions(ctx, includePrereleases)
 	if err != nil {
 		return nil, "", err
 	}
@@ -64,219 +68,244 @@ func (PumpkinAdapter) ListVersions(ctx context.Context) ([]*v1.MinecraftVersion,
 func (PumpkinAdapter) OpsFilePath() string       { return "data/ops.json" }
 func (PumpkinAdapter) WhitelistFilePath() string { return "data/whitelist.json" }
 
-// WriteServerConfig merges DiscoPanel-managed settings into pumpkin.toml while
-// preserving custom Pumpkin sections (e.g. [networking.bedrock], [plugins], [fun]).
+// WriteServerConfig patches DiscoPanel-managed settings into pumpkin.toml while
+// preserving comments, formatting, and custom Pumpkin sections.
 func (PumpkinAdapter) WriteServerConfig(server *v1.Server, cfg *v1.ServerProperties, inContainerPort int, _ string) error {
 	if _, err := files.ResolveUnder(server.DataPath, pumpkinConfigFile); err != nil {
 		return err
 	}
 
-	root := map[string]any{}
+	var existingRaw []byte
+	existingParsed := map[string]any{}
 	if f, info, err := files.OpenFileUnder(server.DataPath, pumpkinConfigFile); err == nil {
 		defer f.Close()
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("existing %s is not a regular file", pumpkinConfigFile)
 		}
-		if err := toml.NewDecoder(f).Decode(&root); err != nil {
-			return fmt.Errorf("existing %s is not valid TOML: %w", pumpkinConfigFile, err)
+		raw, rerr := io.ReadAll(io.LimitReader(f, maxPumpkinConfigBytes+1))
+		if rerr != nil {
+			return fmt.Errorf("failed to read %s: %w", pumpkinConfigFile, rerr)
 		}
+		if len(raw) > maxPumpkinConfigBytes {
+			return fmt.Errorf("existing %s exceeds %d bytes", pumpkinConfigFile, maxPumpkinConfigBytes)
+		}
+		if len(strings.TrimSpace(string(raw))) > 0 {
+			if err := toml.Unmarshal(raw, &existingParsed); err != nil {
+				return fmt.Errorf("existing %s is not valid TOML: %w", pumpkinConfigFile, err)
+			}
+		}
+		existingRaw = raw
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
-	// Networking -> Java Edition listener
-	networking := ensureTable(root, "networking")
-	javaNet := ensureTable(networking, "java")
-	javaNet["enabled"] = true
-	javaNet["address"] = fmt.Sprintf("0.0.0.0:%d", inContainerPort)
+	existingNet := subTable(existingParsed, "networking")
+	existingJava := subTable(existingNet, "java")
+	existingMgmt := subTable(existingNet, "management")
+	existingPlugins := subTable(existingParsed, "plugins")
 
+	patch := newTOMLPatch()
+
+	// Networking -> Java Edition listener
+	patch.Set("networking.java", "enabled", true)
+	patch.Set("networking.java", "address", fmt.Sprintf("0.0.0.0:%d", inContainerPort))
+
+	queryPort := 0
 	if cfg != nil {
 		if cfg.MaxPlayers != nil && *cfg.MaxPlayers > 0 {
-			javaNet["max_players"] = int64(*cfg.MaxPlayers)
+			patch.Set("networking.java", "max_players", int64(*cfg.MaxPlayers))
 		} else if server.MaxPlayers > 0 {
-			javaNet["max_players"] = int64(server.MaxPlayers)
+			patch.Set("networking.java", "max_players", int64(server.MaxPlayers))
 		}
 
 		if cfg.OnlineMode != nil {
-			javaNet["online_mode"] = *cfg.OnlineMode
+			patch.Set("networking.java", "online_mode", *cfg.OnlineMode)
 			// Pumpkin asserts encryption == true whenever online_mode == true
 			if *cfg.OnlineMode {
-				javaNet["encryption"] = true
+				patch.Set("networking.java", "encryption", true)
 			}
-		} else if _, exists := javaNet["online_mode"]; !exists {
-			javaNet["online_mode"] = true
-			javaNet["encryption"] = true
+		} else if _, exists := existingJava["online_mode"]; !exists {
+			patch.Set("networking.java", "online_mode", true)
+			patch.Set("networking.java", "encryption", true)
 		}
 
 		if cfg.Motd != nil && *cfg.Motd != "" {
-			javaNet["motd"] = *cfg.Motd
+			patch.Set("networking.java", "motd", *cfg.Motd)
 		}
 		if cfg.ViewDistance != nil && *cfg.ViewDistance > 0 {
-			javaNet["view_distance"] = int64(clampInt(int(*cfg.ViewDistance), 2, 64))
+			patch.Set("networking.java", "view_distance", int64(clampInt(int(*cfg.ViewDistance), 2, 64)))
 		}
 		if cfg.SimulationDistance != nil && *cfg.SimulationDistance > 0 {
-			javaNet["simulation_distance"] = int64(clampInt(int(*cfg.SimulationDistance), 2, 64))
+			patch.Set("networking.java", "simulation_distance", int64(clampInt(int(*cfg.SimulationDistance), 2, 64)))
 		}
 
 		// Basic root settings
 		if cfg.Level != nil && strings.TrimSpace(*cfg.Level) != "" {
-			root["default_level_name"] = strings.TrimSpace(*cfg.Level)
+			patch.Set("", "default_level_name", strings.TrimSpace(*cfg.Level))
 		}
 		if cfg.Difficulty != nil {
 			if diff, ok := pumpkinDifficulty(*cfg.Difficulty); ok {
-				root["default_difficulty"] = diff
+				patch.Set("", "default_difficulty", diff)
 			}
 		}
 		if cfg.Mode != nil {
 			if mode, ok := pumpkinGameMode(*cfg.Mode); ok {
-				root["default_gamemode"] = mode
+				patch.Set("", "default_gamemode", mode)
 			}
 		}
 		if cfg.ForceGamemode != nil {
-			root["force_gamemode"] = *cfg.ForceGamemode
+			patch.Set("", "force_gamemode", *cfg.ForceGamemode)
 		}
 		if cfg.Hardcore != nil {
-			root["hardcore"] = *cfg.Hardcore
+			patch.Set("", "hardcore", *cfg.Hardcore)
 		}
 		if cfg.Seed != nil && strings.TrimSpace(*cfg.Seed) != "" {
-			root["seed"] = strings.TrimSpace(*cfg.Seed)
+			patch.Set("", "seed", strings.TrimSpace(*cfg.Seed))
 		}
 		if cfg.AllowNether != nil {
-			root["allow_nether"] = *cfg.AllowNether
+			patch.Set("", "allow_nether", *cfg.AllowNether)
 		}
 		if cfg.EnableWhitelist != nil {
-			root["white_list"] = *cfg.EnableWhitelist
+			patch.Set("", "white_list", *cfg.EnableWhitelist)
 		}
 		if cfg.EnforceWhitelist != nil {
-			root["enforce_whitelist"] = *cfg.EnforceWhitelist
+			patch.Set("", "enforce_whitelist", *cfg.EnforceWhitelist)
 		}
 		if cfg.AllowFlight != nil {
-			root["allow_flight"] = *cfg.AllowFlight
+			patch.Set("", "allow_flight", *cfg.AllowFlight)
 		}
 		if cfg.SpawnProtection != nil && *cfg.SpawnProtection >= 0 {
-			root["spawn_protection"] = int64(*cfg.SpawnProtection)
+			patch.Set("", "spawn_protection", int64(*cfg.SpawnProtection))
 		}
 		if cfg.OpPermissionLevel != nil {
-			root["op_permission_level"] = int64(clampInt(int(*cfg.OpPermissionLevel), 0, 4))
+			patch.Set("", "op_permission_level", int64(clampInt(int(*cfg.OpPermissionLevel), 0, 4)))
 		}
 		if cfg.AcceptsTransfers != nil {
-			root["accepts_transfers"] = *cfg.AcceptsTransfers
+			patch.Set("", "accepts_transfers", *cfg.AcceptsTransfers)
 		} else if len(server.ProxyHostnames) > 0 && server.ProxyListenerId != "" {
-			root["accepts_transfers"] = true
+			patch.Set("", "accepts_transfers", true)
 		}
 		if cfg.LogIps != nil {
-			root["scrub_ips"] = !*cfg.LogIps
+			patch.Set("", "scrub_ips", !*cfg.LogIps)
 		}
 
 		// Java networking compression & authentication options
 		if cfg.NetworkCompressionThreshold != nil {
-			comp := ensureTable(javaNet, "compression")
 			if *cfg.NetworkCompressionThreshold < 0 {
-				comp["enabled"] = false
+				patch.Set("networking.java.compression", "enabled", false)
 			} else {
-				comp["enabled"] = true
-				comp["threshold"] = int64(*cfg.NetworkCompressionThreshold)
+				patch.Set("networking.java.compression", "enabled", true)
+				patch.Set("networking.java.compression", "threshold", int64(*cfg.NetworkCompressionThreshold))
 			}
 		}
 		if cfg.PreventProxyConnections != nil {
-			auth := ensureTable(javaNet, "authentication")
-			auth["prevent_proxy_connections"] = *cfg.PreventProxyConnections
+			patch.Set("networking.java.authentication", "prevent_proxy_connections", *cfg.PreventProxyConnections)
 		}
 
 		// Server links (bug report URL)
 		if link := strVal(cfg.BugReportLink); link != "" {
-			links := ensureTable(root, "server_links")
-			links["enabled"] = true
-			links["bug_report"] = link
+			patch.Set("server_links", "enabled", true)
+			patch.Set("server_links", "bug_report", link)
 		}
 
 		// PVP section
 		if cfg.Pvp != nil {
-			pvp := ensureTable(root, "pvp")
-			pvp["enabled"] = *cfg.Pvp
+			patch.Set("pvp", "enabled", *cfg.Pvp)
 		}
 
 		// Query section
 		if cfg.EnableQuery != nil {
-			query := ensureTable(networking, "query")
-			query["enabled"] = *cfg.EnableQuery
+			patch.Set("networking.query", "enabled", *cfg.EnableQuery)
 			if cfg.QueryPort != nil && *cfg.QueryPort > 0 {
-				query["address"] = net.JoinHostPort("0.0.0.0", strconv.Itoa(int(*cfg.QueryPort)))
-			}
-		}
-
-		// Management server section
-		if cfg.ManagementServerEnabled != nil || cfg.StatusHeartbeatInterval != nil {
-			mgmt := ensureTable(networking, "management")
-			if cfg.ManagementServerEnabled != nil {
-				mgmt["enabled"] = *cfg.ManagementServerEnabled
-			}
-			host := strings.TrimSpace(strVal(cfg.ManagementServerHost))
-			if host == "" {
-				host = "127.0.0.1"
-			}
-			if cfg.ManagementServerPort != nil && *cfg.ManagementServerPort > 0 {
-				mgmt["address"] = net.JoinHostPort(host, strconv.Itoa(int(*cfg.ManagementServerPort)))
-			}
-			if secret := strVal(cfg.ManagementServerSecret); secret != "" {
-				mgmt["secret"] = secret
-			}
-			if origins := splitList(strVal(cfg.ManagementServerAllowedOrigins)); len(origins) > 0 {
-				mgmt["allowed_origins"] = origins
-			}
-			if cfg.StatusHeartbeatInterval != nil && *cfg.StatusHeartbeatInterval >= 0 {
-				mgmt["status_heartbeat_interval"] = int64(*cfg.StatusHeartbeatInterval)
+				queryPort = int(*cfg.QueryPort)
+				patch.Set("networking.query", "address", net.JoinHostPort("0.0.0.0", strconv.Itoa(queryPort)))
 			}
 		}
 
 		// Resource pack (Java)
 		if rpURL := strVal(cfg.ResourcePack); rpURL != "" {
-			rp := ensureTable(root, "resource_pack")
-			rpJava := ensureTable(rp, "java")
-			rpJava["enabled"] = true
-			rpJava["url"] = rpURL
+			patch.Set("resource_pack.java", "enabled", true)
+			patch.Set("resource_pack.java", "url", rpURL)
 			if sha := strVal(cfg.ResourcePackSha1); sha != "" {
-				rpJava["sha1"] = sha
+				patch.Set("resource_pack.java", "sha1", sha)
 			}
 			if prompt := strVal(cfg.ResourcePackPrompt); prompt != "" {
-				rpJava["prompt_message"] = prompt
+				patch.Set("resource_pack.java", "prompt_message", prompt)
 			}
 			if cfg.ResourcePackEnforce != nil {
-				rpJava["force"] = *cfg.ResourcePackEnforce
+				patch.Set("resource_pack.java", "force", *cfg.ResourcePackEnforce)
 			}
 		}
 
 		// Commands section: enable stdin console and disable TTY readline warning inside containers
-		cmds := ensureTable(root, "commands")
-		cmds["use_console"] = true
-		cmds["use_tty"] = false
+		patch.Set("commands", "use_console", true)
+		patch.Set("commands", "use_tty", false)
 		if cfg.BroadcastConsoleToOps != nil {
-			cmds["broadcast_console_to_ops"] = *cfg.BroadcastConsoleToOps
+			patch.Set("commands", "broadcast_console_to_ops", *cfg.BroadcastConsoleToOps)
 		}
 	} else {
 		if server.MaxPlayers > 0 {
-			javaNet["max_players"] = int64(server.MaxPlayers)
+			patch.Set("networking.java", "max_players", int64(server.MaxPlayers))
 		}
-		cmds := ensureTable(root, "commands")
-		cmds["use_console"] = true
-		cmds["use_tty"] = false
+		if _, exists := existingJava["online_mode"]; !exists {
+			patch.Set("networking.java", "online_mode", true)
+			patch.Set("networking.java", "encryption", true)
+		}
+		patch.Set("commands", "use_console", true)
+		patch.Set("commands", "use_tty", false)
+	}
+
+	// Safe plugin default: disable hot_reload unless explicitly configured by admin
+	if _, exists := existingPlugins["hot_reload"]; !exists {
+		patch.Set("plugins", "hot_reload", false)
+	}
+
+	// Loopback-only MSMP management server owned by panel when agent is enabled
+	agentEnabled := cfg == nil || cfg.EnableAgent == nil || *cfg.EnableAgent
+	if agentEnabled {
+		secret, _ := existingMgmt["secret"].(string)
+		if secret == "" {
+			secret = generateManagementSecret()
+		}
+		mgmtPort := pickPumpkinManagementPort(existingMgmt, inContainerPort, queryPort)
+		patch.Set("networking.management", "enabled", true)
+		patch.Set("networking.management", "address", net.JoinHostPort("127.0.0.1", strconv.Itoa(mgmtPort)))
+		patch.Set("networking.management", "secret", secret)
+		patch.Set("networking.management", "allowed_origins", []string{"http://127.0.0.1"})
+		if cfg != nil && cfg.StatusHeartbeatInterval != nil && *cfg.StatusHeartbeatInterval >= 0 {
+			patch.Set("networking.management", "status_heartbeat_interval", int64(*cfg.StatusHeartbeatInterval))
+		}
+	} else {
+		patch.Set("networking.management", "enabled", false)
 	}
 
 	// Point Pumpkin at server-icon.png when present
 	if fileExists(filepath.Join(server.DataPath, "server-icon.png")) {
-		root["use_favicon"] = true
-		root["favicon_path"] = "server-icon.png"
+		patch.Set("", "use_favicon", true)
+		patch.Set("", "favicon_path", "server-icon.png")
 	}
 
-	encoded, err := toml.Marshal(root)
+	patched, err := patch.Apply(existingRaw)
 	if err != nil {
-		return fmt.Errorf("failed to marshal %s: %w", pumpkinConfigFile, err)
+		return fmt.Errorf("failed to patch %s: %w", pumpkinConfigFile, err)
 	}
-	return files.WriteFileUnder(server.DataPath, pumpkinConfigFile, encoded, 0644)
+	// Owner-only 0600 because pumpkin.toml contains the MSMP bearer secret
+	if err := files.WriteFileUnder(server.DataPath, pumpkinConfigFile, patched, 0600); err != nil {
+		return err
+	}
+	if root, err := os.OpenRoot(server.DataPath); err == nil {
+		defer root.Close()
+		if f, err := root.OpenFile(pumpkinConfigFile, os.O_RDONLY, 0); err == nil {
+			_ = f.Chmod(0600)
+			_ = f.Close()
+		}
+	}
+	return nil
 }
 
 // ReadServerProperties extracts live pumpkin.toml fields into standard
 // server.properties keys so the Properties UI shows real defaults.
+// Management secrets are intentionally omitted so they are never exposed via the UI.
 func (PumpkinAdapter) ReadServerProperties(dataPath string) minecraft.PropertiesFile {
 	f, info, err := files.OpenFileUnder(dataPath, pumpkinConfigFile)
 	if err != nil || !info.Mode().IsRegular() {
@@ -288,7 +317,7 @@ func (PumpkinAdapter) ReadServerProperties(dataPath string) minecraft.Properties
 	defer f.Close()
 
 	var root map[string]any
-	if err := toml.NewDecoder(f).Decode(&root); err != nil {
+	if err := toml.NewDecoder(io.LimitReader(f, maxPumpkinConfigBytes)).Decode(&root); err != nil {
 		return nil
 	}
 
@@ -304,13 +333,6 @@ func (PumpkinAdapter) ReadServerProperties(dataPath string) minecraft.Properties
 		case int64:
 			out[k] = strconv.FormatInt(x, 10)
 		}
-	}
-	sub := func(m map[string]any, key string) map[string]any {
-		if m == nil {
-			return nil
-		}
-		tbl, _ := m[key].(map[string]any)
-		return tbl
 	}
 
 	setStr("level-name", root["default_level_name"])
@@ -334,34 +356,34 @@ func (PumpkinAdapter) ReadServerProperties(dataPath string) minecraft.Properties
 		out["log-ips"] = strconv.FormatBool(!scrub)
 	}
 
-	if pvp := sub(root, "pvp"); pvp != nil {
+	if pvp := subTable(root, "pvp"); pvp != nil {
 		setStr("pvp", pvp["enabled"])
 	}
-	if cmds := sub(root, "commands"); cmds != nil {
+	if cmds := subTable(root, "commands"); cmds != nil {
 		setStr("broadcast-console-to-ops", cmds["broadcast_console_to_ops"])
 	}
-	if links := sub(root, "server_links"); links != nil {
+	if links := subTable(root, "server_links"); links != nil {
 		setStr("bug-report-link", links["bug_report"])
 	}
-	if netTbl := sub(root, "networking"); netTbl != nil {
-		if java := sub(netTbl, "java"); java != nil {
+	if netTbl := subTable(root, "networking"); netTbl != nil {
+		if java := subTable(netTbl, "java"); java != nil {
 			setStr("max-players", java["max_players"])
 			setStr("online-mode", java["online_mode"])
 			setStr("motd", java["motd"])
 			setStr("view-distance", java["view_distance"])
 			setStr("simulation-distance", java["simulation_distance"])
-			if comp := sub(java, "compression"); comp != nil {
+			if comp := subTable(java, "compression"); comp != nil {
 				if enabled, ok := comp["enabled"].(bool); ok && !enabled {
 					out["network-compression-threshold"] = "-1"
 				} else {
 					setStr("network-compression-threshold", comp["threshold"])
 				}
 			}
-			if auth := sub(java, "authentication"); auth != nil {
+			if auth := subTable(java, "authentication"); auth != nil {
 				setStr("prevent-proxy-connections", auth["prevent_proxy_connections"])
 			}
 		}
-		if query := sub(netTbl, "query"); query != nil {
+		if query := subTable(netTbl, "query"); query != nil {
 			setStr("enable-query", query["enabled"])
 			if addr, ok := query["address"].(string); ok {
 				if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
@@ -369,12 +391,13 @@ func (PumpkinAdapter) ReadServerProperties(dataPath string) minecraft.Properties
 				}
 			}
 		}
-		if mgmt := sub(netTbl, "management"); mgmt != nil {
+		if mgmt := subTable(netTbl, "management"); mgmt != nil {
 			setStr("management-server-enabled", mgmt["enabled"])
 			setStr("status-heartbeat-interval", mgmt["status_heartbeat_interval"])
+			// Deliberately do not expose management.secret via ReadServerProperties
 		}
 	}
-	if rp := sub(sub(root, "resource_pack"), "java"); rp != nil {
+	if rp := subTable(subTable(root, "resource_pack"), "java"); rp != nil {
 		setStr("resource-pack", rp["url"])
 		setStr("resource-pack-sha1", rp["sha1"])
 		setStr("resource-pack-prompt", rp["prompt_message"])
@@ -387,21 +410,32 @@ func (PumpkinAdapter) NewHelpCaptureMatcher() LineMatcher {
 	return mcconsole.NewPumpkinHelpMatcher()
 }
 
-func (PumpkinAdapter) TPSProbe() *TPSProbeSpec {
-	return &TPSProbeSpec{
-		Command:    "tps",
-		NewMatcher: mcconsole.NewPumpkinTPSMatcher,
-		Parse:      mcconsole.ParsePumpkinTPS,
+func subTable(parent map[string]any, key string) map[string]any {
+	if parent == nil {
+		return nil
 	}
+	tbl, _ := parent[key].(map[string]any)
+	return tbl
 }
 
-func ensureTable(parent map[string]any, key string) map[string]any {
-	if existing, ok := parent[key].(map[string]any); ok {
-		return existing
+func pickPumpkinManagementPort(existingMgmt map[string]any, gamePort, queryPort int) int {
+	taken := map[int]bool{
+		gamePort:  true,
+		queryPort: true,
 	}
-	tbl := map[string]any{}
-	parent[key] = tbl
-	return tbl
+	if addr, ok := existingMgmt["address"].(string); ok {
+		if host, portStr, err := net.SplitHostPort(addr); err == nil && (host == "127.0.0.1" || host == "localhost") {
+			if p, err := strconv.Atoi(portStr); err == nil && p >= 25580 && p <= 25589 && !taken[p] {
+				return p
+			}
+		}
+	}
+	for port := 25580; port <= 25589; port++ {
+		if !taken[port] {
+			return port
+		}
+	}
+	return 25590
 }
 
 func clampInt(v, lo, hi int) int {
@@ -417,18 +451,6 @@ func clampInt(v, lo, hi int) int {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
-}
-
-func splitList(raw string) []string {
-	var out []string
-	for _, f := range strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || r == ';'
-	}) {
-		if f = strings.TrimSpace(f); f != "" {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 // Maps DiscoPanel difficulty values to Pumpkin's PascalCase serde Difficulty enum

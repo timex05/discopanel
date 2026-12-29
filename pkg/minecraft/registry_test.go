@@ -87,11 +87,10 @@ func TestPumpkinLoaderMetadata(t *testing.T) {
 	if !IsValidModFile("myplugin.wasm", v1.ModLoader_MOD_LOADER_PUMPKIN) {
 		t.Error("expected .wasm to be valid for Pumpkin")
 	}
-	if !IsValidModFile("native.so", v1.ModLoader_MOD_LOADER_PUMPKIN) {
-		t.Error("expected .so to be valid for Pumpkin")
-	}
-	if IsValidModFile("paper.jar", v1.ModLoader_MOD_LOADER_PUMPKIN) {
-		t.Error("expected .jar to be rejected for Pumpkin")
+	for _, rejected := range []string{"native.so", "native.dll", "native.dylib", "paper.jar"} {
+		if IsValidModFile(rejected, v1.ModLoader_MOD_LOADER_PUMPKIN) {
+			t.Errorf("expected %s to be rejected for Pumpkin", rejected)
+		}
 	}
 	if !IsValidModFile("paper.jar", v1.ModLoader_MOD_LOADER_PAPER) {
 		t.Error("expected .jar to remain valid for Paper")

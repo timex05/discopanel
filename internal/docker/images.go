@@ -85,13 +85,13 @@ func (c *Client) RuntimeImageForTag(tag string) string {
 	return c.runtimeRepository() + ":" + tag
 }
 
-// Resolves image from saved tag, loader adapter, Java version, or lookup
+// Resolves image from saved tag, runtime profile, Java version, or lookup
 func (c *Client) DesiredImage(server *v1.Server) (string, error) {
-	a := adapter.For(server.ModLoader)
-	if a.IsNative() {
+	rp := adapter.RuntimeFor(server.ModLoader)
+	if rp.IsNative() {
 		return c.NativeRuntimeImage(), nil
 	}
-	if server.DockerImage != "" && a.IsCompatibleImageTag(server.DockerImage) {
+	if server.DockerImage != "" && rp.IsCompatibleImageTag(server.DockerImage) {
 		return c.RuntimeImageForTag(server.DockerImage), nil
 	}
 	if major := int(server.JavaVersion); major > 0 {

@@ -268,9 +268,9 @@ func propertyValueByKey(config proto.Message, key string) string {
 	return value
 }
 
-// Loads server config values from disk via the loader's adapter for unmanaged default display
+// Loads server config values from disk via the loader's config store for unmanaged default display
 func serverFileProps(server *v1.Server) minecraft.PropertiesFile {
-	return adapter.For(server.ModLoader).ReadServerProperties(server.DataPath)
+	return adapter.ConfigFor(server.ModLoader).ReadServerProperties(server.DataPath)
 }
 
 func buildPropertyCategories(config proto.Message, fileProps minecraft.PropertiesFile) ([]*v1.PropertyCategory, error) {

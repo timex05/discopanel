@@ -115,7 +115,7 @@ func (p *Provisioner) Ensure(ctx context.Context, server *v1.Server, cfg *v1.Ser
 	}
 
 	// Require EULA acceptance before downloading Mojang/Java server files
-	if adapter.For(server.ModLoader).RequiresEULA() && !strings.EqualFold(strVal(cfg.Eula), "true") {
+	if adapter.RuntimeFor(server.ModLoader).RequiresEULA() && !strings.EqualFold(strVal(cfg.Eula), "true") {
 		return nil, fmt.Errorf("the Minecraft EULA must be accepted before the server can start")
 	}
 
@@ -130,7 +130,7 @@ func (p *Provisioner) Ensure(ctx context.Context, server *v1.Server, cfg *v1.Ser
 	p.settleModrinthPin(ctx, cfg, desired, manifest)
 
 	var result *Result
-	if p.needsInstall(server, manifest, desired, force, pinnedLoaderVersion(server, cfg)) {
+	if p.needsInstall(ctx, server, manifest, desired, force, pinnedLoaderVersion(server, cfg)) {
 		if err := p.snapshotWorld(server); err != nil {
 			// Fail first install if pre-provision world backup fails
 			if manifest == nil {
@@ -206,7 +206,7 @@ func pinnedLoaderVersion(server *v1.Server, cfg *v1.ServerProperties) string {
 	return ""
 }
 
-func (p *Provisioner) needsInstall(server *v1.Server, manifest *v1.Manifest, desired *desiredModpack, force bool, pinned string) bool {
+func (p *Provisioner) needsInstall(ctx context.Context, server *v1.Server, manifest *v1.Manifest, desired *desiredModpack, force bool, pinned string) bool {
 	if force || manifest == nil {
 		return true
 	}
@@ -217,9 +217,11 @@ func (p *Provisioner) needsInstall(server *v1.Server, manifest *v1.Manifest, des
 	if pinned != "" && manifest.LoaderVersion != pinned {
 		return true
 	}
-	// Modpack servers derive MC version from the pack
+	// Modpack servers derive MC version from the pack; rolling Pumpkin tags check remote digest below
 	if desired == nil && manifest.McVersion != server.McVersion {
-		return true
+		if !(server.ModLoader == v1.ModLoader_MOD_LOADER_PUMPKIN && minecraft.IsPumpkinRollingTag(server.McVersion)) {
+			return true
+		}
 	}
 
 	var installed *v1.ModpackRef = manifest.Modpack
@@ -241,7 +243,13 @@ func (p *Provisioner) needsInstall(server *v1.Server, manifest *v1.Manifest, des
 	if err != nil {
 		return true
 	}
-	return !launchTargetExists(server.DataPath, spec)
+	if !launchTargetExists(server.DataPath, spec) {
+		return true
+	}
+	if server.ModLoader == v1.ModLoader_MOD_LOADER_PUMPKIN {
+		return p.needsPumpkinReinstall(ctx, server, spec)
+	}
+	return false
 }
 
 // Backs up world directories before reinstalling server files

@@ -70,4 +70,6 @@ For Spigot, Bukkit, Pufferfish, the hybrids, Sponge, Limbo, NanoLimbo, Glowstone
 
 ## Java versions
 
-You never need to think about Java. DiscoPanel checks which Java version your Minecraft version needs and uses it. If you want to force a different one anyway, there's an override under **Advanced** when creating or editing a server. Native servers such as [Pumpkin](/guides/pumpkin/) do not use Java and run on a separate non-Java runtime image.
+You never need to think about Java. DiscoPanel checks which Java version your Minecraft version needs and uses it. If you want to force a different one anyway, there's an override under **Advanced** when creating or editing a server.
+
+Native servers such as [Pumpkin](/guides/pumpkin/) do not use Java and run on the native flavor of `discoruntime` (`ghcr.io/discohaus/discoruntime:native`). Existing servers cannot switch in place between JVM and native runtimes because world formats, configuration files, and player-list paths are incompatible; create a new server instead.

@@ -30,7 +30,8 @@ import (
 
 // Writes panel-managed config files and installs configured Modrinth mods
 func (p *Provisioner) applyConfigFiles(ctx context.Context, server *v1.Server, cfg *v1.ServerProperties, mcVersion string, force bool) error {
-	serverAdapter := adapter.For(server.ModLoader)
+	runtimeProfile := adapter.RuntimeFor(server.ModLoader)
+	configStore := adapter.ConfigFor(server.ModLoader)
 
 	// Install server icon first so adapters like Pumpkin can detect and reference server-icon.png
 	if err := p.writeServerIcon(ctx, server, cfg); err != nil {
@@ -39,7 +40,7 @@ func (p *Provisioner) applyConfigFiles(ctx context.Context, server *v1.Server, c
 	if err := p.writeServerProperties(server, cfg, mcVersion); err != nil {
 		return err
 	}
-	if serverAdapter.RequiresEULA() {
+	if runtimeProfile.RequiresEULA() {
 		if err := p.writeEULA(server); err != nil {
 			return err
 		}
@@ -47,14 +48,14 @@ func (p *Provisioner) applyConfigFiles(ctx context.Context, server *v1.Server, c
 	if err := p.writeLoaderConfig(server); err != nil {
 		return err
 	}
-	if err := p.writePlayerListFile(ctx, server, cfg, serverAdapter.OpsFilePath(), strVal(cfg.Ops), true, false); err != nil {
-		p.progress(server, "warning: failed to write %s: %v", serverAdapter.OpsFilePath(), err)
+	if err := p.writePlayerListFile(ctx, server, cfg, configStore.OpsFilePath(), strVal(cfg.Ops), true, false); err != nil {
+		p.progress(server, "warning: failed to write %s: %v", configStore.OpsFilePath(), err)
 	}
 	overwriteWhitelist := boolVal(cfg.OverrideWhitelist)
-	if err := p.writePlayerListFile(ctx, server, cfg, serverAdapter.WhitelistFilePath(), strVal(cfg.Whitelist), false, overwriteWhitelist); err != nil {
-		p.progress(server, "warning: failed to write %s: %v", serverAdapter.WhitelistFilePath(), err)
+	if err := p.writePlayerListFile(ctx, server, cfg, configStore.WhitelistFilePath(), strVal(cfg.Whitelist), false, overwriteWhitelist); err != nil {
+		p.progress(server, "warning: failed to write %s: %v", configStore.WhitelistFilePath(), err)
 	}
-	if serverAdapter.SupportsModrinthAutoInstall() {
+	if runtimeProfile.SupportsModrinthAutoInstall() {
 		if err := p.installModrinthProjects(ctx, server, cfg, mcVersion, force); err != nil {
 			return err
 		}
@@ -62,9 +63,9 @@ func (p *Provisioner) applyConfigFiles(ctx context.Context, server *v1.Server, c
 	return nil
 }
 
-// Writes the loader-managed server config file via the loader's adapter
+// Writes the loader-managed server config file via the loader's config store
 func (p *Provisioner) writeServerProperties(server *v1.Server, cfg *v1.ServerProperties, mcVersion string) error {
-	return adapter.For(server.ModLoader).WriteServerConfig(server, cfg, storage.InContainerPort(server), mcVersion)
+	return adapter.ConfigFor(server.ModLoader).WriteServerConfig(server, cfg, storage.InContainerPort(server), mcVersion)
 }
 
 // Writes accepted eula.txt after Ensure verifies EULA acceptance

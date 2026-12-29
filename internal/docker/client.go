@@ -401,7 +401,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 
 	// Proxy servers always use default port internally
 	useProxy := len(server.ProxyHostnames) > 0
-	serverAdapter := adapter.For(server.ModLoader)
+	runtimeProfile := adapter.RuntimeFor(server.ModLoader)
 	containerPort := models.InContainerPort(server)
 
 	c.log.Debug("Creating container for server %s with image %s", server.Id, imageName)
@@ -409,7 +409,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 	exposedPorts := nat.PortSet{
 		nat.Port(fmt.Sprintf("%d/tcp", containerPort)): struct{}{},
 	}
-	if serverAdapter.SupportsRCON() {
+	if runtimeProfile.SupportsRCON() {
 		exposedPorts[nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort))] = struct{}{}
 	}
 	for _, port := range server.AdditionalPorts {
@@ -422,7 +422,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 		portBindings[nat.Port(fmt.Sprintf("%d/tcp", containerPort))] = []nat.PortBinding{
 			{HostIP: "0.0.0.0", HostPort: fmt.Sprintf("%d", server.Port)},
 		}
-		if serverAdapter.SupportsRCON() {
+		if runtimeProfile.SupportsRCON() {
 			// Bind RCON to localhost only
 			portBindings[nat.Port(fmt.Sprintf("%d/tcp", DefaultRCONPort))] = []nat.PortBinding{
 				{HostIP: "127.0.0.1", HostPort: fmt.Sprintf("%d", server.Port+RCONPortOffset)},
@@ -456,7 +456,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 		Env:   env,
 		// Disable PTY since log streamer demuxes pipes directly
 		Tty:          false,
-		OpenStdin:    serverAdapter.NeedsContainerStdin(),
+		OpenStdin:    runtimeProfile.NeedsContainerStdin(),
 		StdinOnce:    false,
 		AttachStdout: true,
 		AttachStderr: true,
@@ -510,9 +510,24 @@ func (c *Client) CreateContainer(ctx context.Context, server *v1.Server, serverC
 	}
 	hostConfig.Mounts = append(hostConfig.Mounts, c.volumesToMounts(overrideVols)...)
 
-	// Allow supervisor to raise tick thread priority
-	if !slices.Contains(hostConfig.CapAdd, "SYS_NICE") {
-		hostConfig.CapAdd = append(hostConfig.CapAdd, "SYS_NICE")
+	if runtimeProfile.IsNative() {
+		// Minimize native container capabilities to what PID 1 needs for state hardening and privilege drop
+		if len(hostConfig.CapDrop) == 0 {
+			hostConfig.CapDrop = []string{"ALL"}
+		}
+		for _, capName := range []string{"CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID", "FOWNER"} {
+			if !slices.Contains(hostConfig.CapAdd, capName) {
+				hostConfig.CapAdd = append(hostConfig.CapAdd, capName)
+			}
+		}
+		if !slices.Contains(hostConfig.SecurityOpt, "no-new-privileges:true") {
+			hostConfig.SecurityOpt = append(hostConfig.SecurityOpt, "no-new-privileges:true")
+		}
+	} else {
+		// Allow JVM supervisor to raise tick thread priority
+		if !slices.Contains(hostConfig.CapAdd, "SYS_NICE") {
+			hostConfig.CapAdd = append(hostConfig.CapAdd, "SYS_NICE")
+		}
 	}
 
 	networkConfig := &network.NetworkingConfig{}

@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/discohaus/discopanel/internal/adapter"
 	"github.com/discohaus/discopanel/internal/command"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
@@ -31,10 +31,13 @@ import (
 	"github.com/discohaus/discopanel/pkg/events"
 	"github.com/discohaus/discopanel/pkg/logger"
 	"github.com/discohaus/discopanel/pkg/minecraft"
+	"github.com/discohaus/discopanel/pkg/proto/discopanel/agent/v1/agentv1connect"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 	"github.com/discohaus/discopanel/pkg/runtimespec"
 	"github.com/discohaus/discopanel/pkg/transfer"
 	"github.com/pelletier/go-toml/v2"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c"
 )
 
 func pickFreePort(t *testing.T) int32 {
@@ -91,7 +94,14 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		t.Skip("no local Pumpkin binary found (set PUMPKIN_E2E_BINARY)")
 	}
 
-	tmpRoot := t.TempDir()
+	tmpRoot, err := os.MkdirTemp("", "discopanel-pumpkin-e2e-*")
+	if err != nil {
+		t.Fatalf("os.MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() {
+		// Remove root-owned .discopanel files created by container protectStateDir
+		_ = os.RemoveAll(tmpRoot)
+	})
 	cfg, err := config.Load("")
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
@@ -133,7 +143,7 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 
 	// Verify official GitHub release resolution works live
 	t.Run("GitHubReleaseResolution", func(t *testing.T) {
-		versions, latest, err := minecraft.GetPumpkinVersions(ctx)
+		versions, latest, err := minecraft.GetPumpkinVersions(ctx, false)
 		if err != nil {
 			t.Fatalf("GetPumpkinVersions: %v", err)
 		}
@@ -163,18 +173,24 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 	collectorCfg.DiskInterval = 30 * time.Second
 	collector := metrics.NewCollector(store, dockerClient, cfg, eventBus, log, collectorCfg)
 	collector.SetRecorder(rec)
-	collector.SetNativeTPSProbe(func(pctx context.Context, srv *v1.Server) (float64, float64, bool) {
-		probe := adapter.For(srv.ModLoader).TPSProbe()
-		if probe == nil {
-			return 0, 0, false
-		}
-		out, err := sender.CaptureConsoleCommand(pctx, srv.Id, probe.Command, probe.NewMatcher())
-		if err != nil || out == "" {
-			return 0, 0, false
-		}
-		return probe.Parse(out)
-	})
 	dockerClient.SetHealthChecker(collector)
+
+	// Start a real h2c AgentService listener so discoruntime:native connects over the authenticated stream
+	agentHub := metrics.NewHub(collector, eventBus, rec, log)
+	sender.SetAgent(agentHub)
+	agentMux := http.NewServeMux()
+	agentPath, agentHandler := agentv1connect.NewAgentServiceHandler(NewAgentService(store, agentHub, log))
+	agentMux.Handle(agentPath, agentHandler)
+	agentLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen agent h2c: %v", err)
+	}
+	agentSrv := &http.Server{Handler: h2c.NewHandler(agentMux, &http2.Server{})}
+	go func() { _ = agentSrv.Serve(agentLn) }()
+	t.Cleanup(func() { _ = agentSrv.Close() })
+	agentPort := agentLn.Addr().(*net.TCPAddr).Port
+	cfg.Docker.AgentURL = fmt.Sprintf("http://127.0.0.1:%d", agentPort)
+	t.Logf("Agent h2c endpoint for container: %s", cfg.Docker.AgentURL)
 
 	prov := provisioner.New(store, dockerClient, cfg, rec, log)
 	prov.SetProgressSink(logStreamer.AddSystemEntry)
@@ -212,14 +228,18 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		t.Fatalf("mkdir dataPath: %v", err)
 	}
 
-	// Copy pre-downloaded Pumpkin binary + launch spec into place so Ensure verifies & skips 233MB re-download
-	// (we already unit-tested download+SHA256 in internal/provisioner/pumpkin_test.go)
+	// Copy pre-downloaded Pumpkin binary + launch spec into .discopanel/bin/pumpkin so Ensure verifies & skips 233MB re-download
+	// (we already unit-tested fail-closed download+SHA256 in internal/provisioner/pumpkin_test.go)
 	mcVersion := "0.3.1+26.4.1-26.70"
 	binBytes, err := os.ReadFile(seedBin)
 	if err != nil {
 		t.Fatalf("read seed binary: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dataPath, "pumpkin"), binBytes, 0755); err != nil {
+	binDst := filepath.Join(dataPath, ".discopanel", "bin", "pumpkin")
+	if err := os.MkdirAll(filepath.Dir(binDst), 0755); err != nil {
+		t.Fatalf("mkdir .discopanel/bin: %v", err)
+	}
+	if err := os.WriteFile(binDst, binBytes, 0555); err != nil {
 		t.Fatalf("write pumpkin binary: %v", err)
 	}
 	if err := runtimespec.WriteLaunchSpec(dataPath, &v1.LaunchSpec{
@@ -227,22 +247,31 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		Kind:      v1.LaunchKind_LAUNCH_KIND_BINARY,
 		Loader:    v1.ModLoader_MOD_LOADER_PUMPKIN,
 		McVersion: mcVersion,
-		Binary:    "pumpkin",
+		Binary:    ".discopanel/bin/pumpkin",
 		JavaMajor: 0,
 	}); err != nil {
 		t.Fatalf("WriteLaunchSpec: %v", err)
 	}
+	if err := runtimespec.WriteManifest(dataPath, &v1.Manifest{
+		Version:       1,
+		Loader:        v1.ModLoader_MOD_LOADER_PUMPKIN,
+		LoaderVersion: mcVersion,
+		McVersion:     mcVersion,
+	}); err != nil {
+		t.Fatalf("WriteManifest: %v", err)
+	}
 
 	srv := &v1.Server{
-		Id:         serverID,
-		Name:       "Pumpkin E2E",
-		ModLoader:  v1.ModLoader_MOD_LOADER_PUMPKIN,
-		McVersion:  mcVersion,
-		Port:       port,
-		MaxPlayers: 20,
-		Memory:     1024,
-		DataPath:   dataPath,
-		Status:     v1.ServerStatus_SERVER_STATUS_STOPPED,
+		Id:              serverID,
+		Name:            "Pumpkin E2E",
+		ModLoader:       v1.ModLoader_MOD_LOADER_PUMPKIN,
+		McVersion:       mcVersion,
+		Port:            port,
+		MaxPlayers:      20,
+		Memory:          1024,
+		DataPath:        dataPath,
+		Status:          v1.ServerStatus_SERVER_STATUS_STOPPED,
+		DockerOverrides: &v1.DockerOverrides{NetworkMode: "host"},
 	}
 	if err := store.CreateServer(ctx, srv); err != nil {
 		t.Fatalf("CreateServer: %v", err)
@@ -252,11 +281,18 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		t.Fatalf("UpdateServerProperties default: %v", err)
 	}
 
-	// Always remove created Docker container on test end
+	// Always dump container logs on failure and remove created Docker container on test end
 	t.Cleanup(func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cleanCancel()
 		if cur, err := store.GetServer(cleanCtx, serverID); err == nil && cur.ContainerId != "" {
+			if t.Failed() {
+				_ = logStreamer.StartStreaming(serverID, cur.ContainerId)
+				time.Sleep(300 * time.Millisecond)
+				for _, e := range logStreamer.GetLogs(serverID, 200) {
+					t.Logf("[container] %s", e.Message)
+				}
+			}
 			_, _ = dockerClient.StopContainer(cleanCtx, cur.ContainerId, 5)
 			_ = dockerClient.RemoveContainer(cleanCtx, cur.ContainerId)
 		}
@@ -299,9 +335,34 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 	if _, hasRCON := inspect.Config.ExposedPorts["25575/tcp"]; hasRCON {
 		t.Error("expected RCON port 25575/tcp NOT exposed for Pumpkin")
 	}
+	if !slices.Contains(inspect.HostConfig.CapDrop, "ALL") {
+		t.Errorf("expected CapDrop ALL on native container, got %v", inspect.HostConfig.CapDrop)
+	}
+	if slices.Contains(inspect.HostConfig.CapAdd, "SYS_NICE") {
+		t.Errorf("expected SYS_NICE omitted on native container, got %v", inspect.HostConfig.CapAdd)
+	}
+	if !slices.Contains(inspect.HostConfig.SecurityOpt, "no-new-privileges:true") {
+		t.Errorf("expected no-new-privileges:true on native container, got %v", inspect.HostConfig.SecurityOpt)
+	}
 	if curSrv.JavaVersion != 0 {
 		t.Errorf("expected JavaVersion=0 for Pumpkin, got %d", curSrv.JavaVersion)
 	}
+
+	// Verify discoruntime connected to panel agent stream and Pumpkin MSMP
+	waitForCondition(t, "discoruntime agent connected", 20*time.Second, func() bool {
+		return agentHub.Connected(serverID)
+	})
+	waitForCondition(t, "MSMP connected in container logs", 20*time.Second, func() bool {
+		if err := logStreamer.StartStreaming(serverID, curSrv.ContainerId); err != nil {
+			return false
+		}
+		for _, e := range logStreamer.GetLogs(serverID, 500) {
+			if strings.Contains(e.Message, "management protocol connected") {
+				return true
+			}
+		}
+		return false
+	})
 
 	// 2. Test Command Completions + Verify ZERO help spam in LogStreamer!
 	t.Run("SilentCommandCompletions", func(t *testing.T) {
@@ -373,7 +434,7 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		}
 	})
 
-	// 4. Test Manual Console Commands DO appear in console!
+	// 4. Test Manual Console Commands (including /tps during cooldown) DO appear in console!
 	t.Run("ManualConsoleCommandVisible", func(t *testing.T) {
 		if _, err := sender.Run(ctx, serverID, "list", false); err != nil {
 			t.Fatalf("sender.Run(list): %v", err)
@@ -381,6 +442,17 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		waitForCondition(t, "manual list output in console", 5*time.Second, func() bool {
 			for _, e := range logStreamer.GetLogs(serverID, 500) {
 				if strings.Contains(e.Message, "players online") {
+					return true
+				}
+			}
+			return false
+		})
+		if _, err := sender.Run(ctx, serverID, "tps", false); err != nil {
+			t.Fatalf("sender.Run(tps): %v", err)
+		}
+		waitForCondition(t, "manual tps output visible in console", 5*time.Second, func() bool {
+			for _, e := range logStreamer.GetLogs(serverID, 500) {
+				if strings.Contains(e.Message, "TPS:") {
 					return true
 				}
 			}
@@ -602,7 +674,7 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		}
 	})
 
-	// 6. Test ModService (Plugins): upload .wasm/.so, reject .jar, list, disable, enable, delete
+	// 6. Test ModService (Plugins): upload valid .wasm, reject spoofed .wasm/.so/.jar, list, disable, enable, delete
 	t.Run("ModServicePluginsLifecycle", func(t *testing.T) {
 		uploadPlugin := func(filename string, data []byte) (*v1.ImportUploadedModResponse, error) {
 			sess, err := uploadMgr.InitSession(filename, int64(len(data)), int32(len(data)))
@@ -622,7 +694,7 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 			return resp.Msg, nil
 		}
 
-		// Upload .wasm
+		// Upload valid .wasm
 		wasmRes, err := uploadPlugin("hello-plugin.wasm", []byte("\x00asm\x01\x00\x00\x00"))
 		if err != nil {
 			t.Fatalf("upload .wasm failed: %v", err)
@@ -634,21 +706,21 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 			t.Fatalf("expected plugins/hello-plugin.wasm on disk: %v", err)
 		}
 
-		// Upload .so
-		soRes, err := uploadPlugin("native-ext.so", []byte("\x7fELF"))
-		if err != nil {
-			t.Fatalf("upload .so failed: %v", err)
+		// Reject spoofed .wasm (ELF bytes), native .so, and .jar on Pumpkin!
+		if _, err := uploadPlugin("spoofed.wasm", []byte("\x7fELF\x02\x01")); err == nil {
+			t.Fatal("expected spoofed .wasm upload without WASM magic header to be rejected")
 		}
-
-		// Reject .jar on Pumpkin!
+		if _, err := uploadPlugin("native-ext.so", []byte("\x7fELF")); err == nil {
+			t.Fatal("expected .so upload to be rejected for Pumpkin")
+		}
 		if _, err := uploadPlugin("bukkit-plugin.jar", []byte("PK\x03\x04")); err == nil {
 			t.Fatal("expected .jar upload to be rejected for Pumpkin")
 		}
 
 		// ListMods
 		listResp, err := modSvc.ListMods(ctx, connect.NewRequest(&v1.ListModsRequest{ServerId: serverID}))
-		if err != nil || len(listResp.Msg.Mods) != 2 {
-			t.Fatalf("ListMods = (%d, %v), want 2", len(listResp.Msg.Mods), err)
+		if err != nil || len(listResp.Msg.Mods) != 1 {
+			t.Fatalf("ListMods = (%d, %v), want 1", len(listResp.Msg.Mods), err)
 		}
 
 		// Disable .wasm -> moves to plugins_disabled/
@@ -676,11 +748,9 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 			t.Fatalf("enable .wasm failed: %+v err=%v", updResp, err)
 		}
 
-		// Delete both plugins
-		for _, id := range []string{wasmRes.Mod.Id, soRes.Mod.Id} {
-			if _, err := modSvc.DeleteMod(ctx, connect.NewRequest(&v1.DeleteModRequest{ServerId: serverID, ModId: id})); err != nil {
-				t.Fatalf("DeleteMod(%s): %v", id, err)
-			}
+		// Delete plugin
+		if _, err := modSvc.DeleteMod(ctx, connect.NewRequest(&v1.DeleteModRequest{ServerId: serverID, ModId: wasmRes.Mod.Id})); err != nil {
+			t.Fatalf("DeleteMod(%s): %v", wasmRes.Mod.Id, err)
 		}
 		listResp, err = modSvc.ListMods(ctx, connect.NewRequest(&v1.ListModsRequest{ServerId: serverID}))
 		if err != nil || len(listResp.Msg.Mods) != 0 {
@@ -688,8 +758,20 @@ func TestPumpkinFullLiveE2E(t *testing.T) {
 		}
 	})
 
-	// 7. Test FileService CRUD & logs/latest.log readability
+	// 7. Test FileService CRUD, .discopanel restriction & logs/latest.log readability
 	t.Run("FileServiceAndLatestLog", func(t *testing.T) {
+		if _, err := fileSvc.GetFile(ctx, connect.NewRequest(&v1.GetFileRequest{
+			ServerId: serverID,
+			Path:     ".discopanel/launch.json",
+		})); err == nil || connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Fatalf("expected PermissionDenied for .discopanel/launch.json, got %v", err)
+		}
+		if _, err := srvSvc.UpdateServer(ctx, connect.NewRequest(&v1.UpdateServerRequest{
+			Id:        serverID,
+			ModLoader: v1.ModLoader_MOD_LOADER_PAPER,
+		})); err == nil || connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("expected FailedPrecondition for Pumpkin -> Paper switch, got %v", err)
+		}
 		logFile, err := fileSvc.GetFile(ctx, connect.NewRequest(&v1.GetFileRequest{
 			ServerId: serverID,
 			Path:     "logs/latest.log",

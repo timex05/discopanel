@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/discohaus/discopanel/internal/adapter"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
 	"github.com/discohaus/discopanel/pkg/config"
@@ -254,9 +253,6 @@ type Collector struct {
 	proxyTraffic    func() map[string]*v1.ProxyRoute
 	lastProxyTotals map[string]*v1.ProxyRoute
 
-	// Optional TPS/MSPT probe for native servers (e.g. Pumpkin) when agent tick telemetry is absent
-	nativeTPSProbe func(ctx context.Context, server *v1.Server) (tps, mspt float64, ok bool)
-
 	running  bool
 	stopChan chan struct{}
 	wg       sync.WaitGroup
@@ -272,11 +268,6 @@ func (c *Collector) SetRecorder(rec *Recorder) {
 // Sets callback providing live proxy traffic counters
 func (c *Collector) SetProxyTrafficSource(fn func() map[string]*v1.ProxyRoute) {
 	c.proxyTraffic = fn
-}
-
-// Sets fallback TPS/MSPT probe callback for native non-Java servers
-func (c *Collector) SetNativeTPSProbe(fn func(ctx context.Context, server *v1.Server) (tps, mspt float64, ok bool)) {
-	c.nativeTPSProbe = fn
 }
 
 // Creates a new metrics collector
@@ -319,7 +310,7 @@ func (c *Collector) Start() error {
 		c.bus.Subscribe(c.onLifecycleEvent)
 	}
 
-	loopCount := 6 // Stats, disk, lifecycle, history, modpack version, and native TPS loops
+	loopCount := 5 // Stats, disk, lifecycle, history, and modpack version loops
 	if c.collectorConfig.SLPEnabled {
 		loopCount += 1
 	}
@@ -334,7 +325,6 @@ func (c *Collector) Start() error {
 	go c.loop(eventsInterval, c.detectLifecycleEvents)
 	go c.collectHistoryLoop()
 	go c.collectModpackVersionsLoop()
-	go c.loop(10*time.Second, c.collectNativeTPS)
 	if c.collectorConfig.SLPEnabled {
 		go c.loop(c.collectorConfig.SLPInterval, c.collectSLPData)
 	}
@@ -429,51 +419,6 @@ func (c *Collector) isServerContainer(containerID string) bool {
 	c.serverContainersMu.Lock()
 	defer c.serverContainersMu.Unlock()
 	return c.serverContainers[containerID]
-}
-
-// Polls TPS and MSPT for running native servers when agent tick samples are absent or stale
-func (c *Collector) collectNativeTPS() {
-	if c.nativeTPSProbe == nil {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	servers, err := c.store.ListServers(ctx)
-	if err != nil {
-		return
-	}
-
-	for _, server := range servers {
-		if server.ContainerId == "" || adapter.For(server.ModLoader).TPSProbe() == nil {
-			continue
-		}
-		if m := c.GetMetrics(server.Id); m != nil && time.Since(m.AgentTickUpdated) <= 30*time.Second {
-			continue
-		}
-		status, err := c.docker.GetContainerStatus(ctx, server.ContainerId)
-		if err != nil || (status != v1.ServerStatus_SERVER_STATUS_RUNNING && status != v1.ServerStatus_SERVER_STATUS_UNHEALTHY) {
-			continue
-		}
-
-		probeCtx, probeCancel := context.WithTimeout(ctx, 4*time.Second)
-		tps, mspt, ok := c.nativeTPSProbe(probeCtx, server)
-		probeCancel()
-		if !ok {
-			continue
-		}
-
-		c.updateMetrics(server.Id, func(m *ServerMetrics) {
-			if time.Since(m.AgentTickUpdated) <= 30*time.Second {
-				return
-			}
-			m.Tps = tps
-			m.Mspt = mspt
-			m.MsptMax = mspt
-			m.LastUpdated = time.Now()
-		})
-	}
 }
 
 // Collects CPU and memory stats from Docker

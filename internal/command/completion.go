@@ -114,9 +114,9 @@ func (c *Completion) CreateEngine(ctx context.Context, serverID string) (mcconso
 		return nil, err
 	}
 
-	serverAdapter := adapter.For(server.ModLoader)
+	completion := adapter.CompletionFor(server.ModLoader)
 	commands := mcconsole.CommandFunc(func(callCtx context.Context, command string) (string, error) {
-		if matcher := serverAdapter.NewHelpCaptureMatcher(); matcher != nil {
+		if matcher := completion.NewHelpCaptureMatcher(); matcher != nil {
 			return c.sender.CaptureConsoleCommand(callCtx, serverID, command, matcher)
 		}
 		return c.sender.SendCommand(callCtx, serverID, command)

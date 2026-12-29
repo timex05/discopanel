@@ -11,7 +11,7 @@ description: Development setup, code generation, migrations, and pull requests.
 |---|---|
 | Panel | One Go process with embedded SvelteKit UI, SQLite, and Docker Engine API access. |
 | Repository | API, provisioner, proxy, scheduler, and module orchestration. |
-| `ghcr.io/discohaus/discoruntime` | Private-source server image. Java supervision with server files installed by the panel. |
+| `ghcr.io/discohaus/discoruntime` | Private-source server image. JVM and native server supervision with server files installed by the panel. |
 | `ghcr.io/discohaus/discomodule-*` | Private-source module images, including Geyser, Steam Bridge, Playit.gg, and Doctor. |
 
 Public image contracts:
@@ -19,7 +19,7 @@ Public image contracts:
 | Path | Contract |
 |---|---|
 | `proto/discopanel/agent/v1` | Server telemetry stream. |
-| `proto/discopanel/v1/runtime.proto`, `pkg/runtimespec` | `launch.json`, `agent.json`, and manifest in each server's `.discopanel/` directory. |
+| `proto/discopanel/v1/runtime.proto`, `pkg/runtimespec` | `launch.json`, `agent.json`, manifest, and verified native binaries (`.discopanel/bin/`) in each server's `.discopanel/` directory. |
 | `proto/discopanel/v1/doctor.proto` | Doctor incident journal. |
 | `pkg/mcproto`, `pkg/moduleprompt` | Custom module helpers. |
 
