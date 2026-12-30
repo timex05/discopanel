@@ -45,7 +45,7 @@ export const proxyStatusCache = createResourceCache(
 	{
 		ttlMs: 10_000,
 		getScope: authScope,
-		canPrefetch: () => canPrefetch(ResourceType.PROXY, ActionType.READ)
+		canPrefetch: () => canPrefetch(ResourceType.PROXY, ActionType.READ, '*')
 	}
 );
 
@@ -54,7 +54,7 @@ export const proxyListenersCache = createResourceCache(
 	{
 		ttlMs: 30_000,
 		getScope: authScope,
-		canPrefetch: () => canPrefetch(ResourceType.PROXY, ActionType.READ)
+		canPrefetch: () => canPrefetch(ResourceType.PROXY, ActionType.READ, '*')
 	}
 );
 
@@ -63,7 +63,7 @@ export const moduleTemplatesCache = createResourceCache(
 	{
 		ttlMs: 60_000,
 		getScope: authScope,
-		canPrefetch: () => canPrefetch(ResourceType.MODULE_TEMPLATES, ActionType.READ)
+		canPrefetch: () => canPrefetch(ResourceType.MODULE_TEMPLATES, ActionType.READ, '*')
 	}
 );
 
@@ -72,6 +72,6 @@ export const globalSettingsCache = createResourceCache(
 	{
 		ttlMs: 60_000,
 		getScope: authScope,
-		canPrefetch: () => canPrefetch(ResourceType.SETTINGS, ActionType.READ)
+		canPrefetch: () => canPrefetch(ResourceType.SETTINGS, ActionType.READ, '*')
 	}
 );

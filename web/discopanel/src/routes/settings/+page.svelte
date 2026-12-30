@@ -140,9 +140,14 @@
 		return defaultTab;
 	});
 
-	// Reset tab scroll position and ensure lazy tab chunk is loaded on tab switch
+	// Load lazy tab chunk independently of tabPane mount/unmount
 	$effect(() => {
 		loadActiveTabChunk(activeTab);
+	});
+
+	// Reset tab scroll position on tab switch
+	$effect(() => {
+		void activeTab;
 		tabPane?.scrollTo({ top: 0 });
 	});
 
