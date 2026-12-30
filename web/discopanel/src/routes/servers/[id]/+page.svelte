@@ -343,6 +343,7 @@
 		if (!serverId) {
 			return;
 		}
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- base is resolved, only query varies
 		goto(modpackSettingsHref(serverId), { noScroll: true, keepFocus: true });
 	}
 

@@ -7,13 +7,16 @@ on:
   pull_request:
   workflow_call:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Vet and Test
+  proto:
+    name: Proto & Migrations
     runs-on: ubuntu-latest
 
     steps:
@@ -21,6 +24,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: true
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -29,6 +33,15 @@ jobs:
 
       - name: Generate proto code
         run: make gen
+
+      - name: Lint proto files
+        run: make proto-lint
+
+      - name: Check proto breaking changes
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'allow-breaking-proto')
+        run: |
+          git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+          make proto-breaking BASE_REF="origin/${{ github.base_ref }}"
 
       - name: Validate migrations
         run: make migrate-validate
@@ -43,6 +56,131 @@ jobs:
             exit 1
           fi
 
+      - name: Upload generated Go proto code
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-proto-go
+          path: pkg/proto
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload generated db store code
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-store-gen
+          path: |
+            internal/db/store.gen.go
+            internal/db/schema.sql
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload generated TypeScript proto code
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-proto-ts
+          path: web/discopanel/src/lib/proto
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload generated OpenAPI schema for web
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-api-schema-yaml
+          path: web/discopanel/static/schemav1.yaml
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload generated OpenAPI schema for docs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-docs-schema-yaml
+          path: docs/discopanel/public/schemav1.yaml
+          if-no-files-found: error
+          retention-days: 1
+
+  go:
+    name: Go Vet, Test & Build
+    needs: proto
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: 1
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Download generated Go proto code
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-proto-go
+          path: pkg/proto
+
+      - name: Download generated db store code
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-store-gen
+          path: internal/db
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Go embeds web/discopanel/build via //go:embed all:build.
+      - name: Prepare embedded frontend placeholder
+        run: |
+          mkdir -p web/discopanel/build
+          touch web/discopanel/build/index.html
+
+      - name: Check private repo imports
+        run: make check-imports
+
+      - name: Check Go formatting
+        run: |
+          UNFORMATTED=$(gofmt -l cmd internal pkg scripts)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "Unformatted Go files (run gofmt -w):"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race -count=1 ./...
+
+      - name: Build binary
+        run: go build -o build/discopanel ./cmd/discopanel
+
+  web:
+    name: Web Lint, Check, Test & Build
+    needs: proto
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/discopanel
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Download generated TypeScript proto code
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-proto-ts
+          path: web/discopanel/src/lib/proto
+
+      - name: Download generated OpenAPI schema
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-api-schema-yaml
+          path: web/discopanel/static
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -51,23 +189,49 @@ jobs:
           cache-dependency-path: web/discopanel/package-lock.json
 
       - name: Install frontend dependencies
-        run: |
-          cd web/discopanel
-          npm ci
+        run: npm ci
 
-      # Go embeds web/discopanel/build.
+      - name: Type check frontend
+        run: npm run check
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        run: npm test
+
       - name: Build frontend
-        run: |
-          cd web/discopanel
-          npm run build
+        run: npm run build
 
-      - name: Vet
-        run: go vet ./...
+  docs:
+    name: Docs Build
+    needs: proto
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs/discopanel
 
-      - name: Test
-        run: go test ./...
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: true
 
-      - name: Frontend check
-        run: |
-          cd web/discopanel
-          npm run check
+      - name: Download generated OpenAPI schema
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-docs-schema-yaml
+          path: docs/discopanel/public
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: docs/discopanel/package-lock.json
+
+      - name: Install docs dependencies
+        run: npm ci
+
+      - name: Build docs
+        run: npm run build

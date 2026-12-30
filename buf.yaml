@@ -13,6 +13,15 @@ lint:
     - COMMENT_ENUM_VALUE
   ignore:
     - google/protobuf
+  ignore_only:
+    # Existing RPCs whose request/response types predate standard naming rules
+    RPC_REQUEST_STANDARD_NAME:
+      - proto/discopanel/agent/v1/agent.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - proto/discopanel/agent/v1/agent.proto
+      - proto/discopanel/v1/proxy.proto
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - proto/discopanel/v1/proxy.proto
 breaking:
   use:
     - FILE

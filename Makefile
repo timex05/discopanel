@@ -1,4 +1,4 @@
-.PHONY: dev prod clean build build-frontend run deps test fmt lint check help kill-dev image dev-docker dev-auth proto proto-clean proto-lint proto-format proto-breaking gen dev-docs schema migrate-diff migrate-new migrate-hash migrate-validate migrate-status pmx-up pmx-down pmx-load pmx-dev
+.PHONY: dev prod clean build build-frontend run deps test test-go test-web fmt lint check check-imports help kill-dev image dev-docker dev-auth proto proto-clean proto-lint proto-format proto-breaking gen dev-docs schema migrate-diff migrate-new migrate-hash migrate-validate migrate-status pmx-up pmx-down pmx-load pmx-dev
 
 DATA_DIR := ./data
 DOCKER_DATA_DIR := /tmp/discopanel
@@ -135,10 +135,18 @@ deps:
 	@echo "Installing frontend dependencies..."
 	cd $(FRONTEND_DIR) && npm install
 
-# Run tests
-test:
+# Run all tests
+test: test-go test-web
+
+# Run Go tests with race detector
+test-go:
 	@echo "Running Go tests..."
-	go test ./...
+	CGO_ENABLED=1 go test -race -count=1 ./...
+
+# Run frontend unit tests
+test-web:
+	@echo "Running frontend tests..."
+	cd $(FRONTEND_DIR) && npm test
 
 # Format code
 fmt:
@@ -152,13 +160,16 @@ lint: proto-lint
 	@echo "Linting frontend code..."
 	cd $(FRONTEND_DIR) && npm run lint
 
-# Type check frontend
-check:
-	@echo "Type checking frontend..."
-	cd $(FRONTEND_DIR) && npm run check
+# Ensure panel code never imports private repos
+check-imports:
 	@echo "Checking for private repo imports..."
 	@if grep -rn --include="*.go" '"github.com/discohaus/discoruntime[/"]\|"github.com/discohaus/discomodule[/"]' cmd internal pkg; then \
 		echo "panel code must never import private repos"; exit 1; fi
+
+# Type check frontend and verify import boundaries
+check: check-imports
+	@echo "Type checking frontend..."
+	cd $(FRONTEND_DIR) && npm run check
 
 proto:
 	@echo "Materializing protogorm annotation schema..."
@@ -180,7 +191,7 @@ proto-clean:
 
 proto-lint:
 	@echo "Linting proto files (using Docker)..."
-	$(BUF_RUN) lint || echo "Buf linting failed, but it's probably just missing comment documentation. Ignore it."
+	$(BUF_RUN) lint
 	@echo "Proto linting complete!"
 
 gen: proto-clean proto
@@ -195,9 +206,11 @@ proto-format:
 	$(BUF_RUN) format -w
 	@echo "Proto files formatted!"
 
+BASE_REF ?= origin/main
+
 proto-breaking:
-	@echo "Checking for breaking changes (using Docker)..."
-	$(BUF_RUN) breaking --against '.git#branch=main'
+	@echo "Checking for breaking changes against $(BASE_REF) (using Docker)..."
+	BUF_USE_DOCKER=1 BUF_IMAGE=$(BUF_IMAGE) bash scripts/proto-breaking.sh "$(BASE_REF)"
 	@echo "Breaking change check complete!"
 
 # Export GORM models into schema.sql for Atlas diffs
@@ -243,11 +256,14 @@ help:
 	@echo "  make clean          - Remove data directory and build artifacts"
 	@echo "  make kill-dev       - Kill any orphaned dev processes"
 	@echo "  make deps           - Install all dependencies"
-	@echo "  make test           - Run tests"
+	@echo "  make test           - Run Go (-race) and frontend tests"
+	@echo "  make test-go        - Run Go tests with race detector"
+	@echo "  make test-web       - Run frontend tests"
 	@echo "  make mcproto        - Regenerate hub wire tables for every Minecraft release since 1.20.5"
 	@echo "  make fmt            - Format code"
-	@echo "  make lint           - Lint code"
-	@echo "  make check          - Type check frontend"
+	@echo "  make lint           - Lint proto and frontend code"
+	@echo "  make check          - Type check frontend and verify import boundaries"
+	@echo "  make check-imports  - Verify panel code does not import private repos"
 	@echo "  make gen            - Clean and regenerate proto code (via Docker)"
 	@echo "  make proto          - Generate Go and TypeScript code from proto files (via Docker)"
 	@echo "  make proto-clean    - Remove all generated proto files"
