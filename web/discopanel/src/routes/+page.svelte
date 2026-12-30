@@ -12,6 +12,7 @@
 		AddressSelect
 	} from '$lib/components/app';
 	import MetricsSparkline from '$lib/components/metrics-sparkline.svelte';
+	import { createSparklines } from '$lib/hooks/sparklines.svelte';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 	import { serverAddresses } from '$lib/hostname';
 	import { serversStore, sortServersByActivity, claimFullStats } from '$lib/stores/servers';
@@ -53,6 +54,7 @@
 	import type { GetProxyStatusResponse } from '$lib/proto/discopanel/v1/proxy_pb';
 
 	let servers = $derived($serversStore);
+	const sparkline = createSparklines(() => servers);
 	let user = $derived($currentUser);
 	let showSettingsLink = $derived($canAccessSettings);
 	let initialLoading = $state(true);
@@ -453,7 +455,7 @@
 										{/if}
 										{#if server.status === ServerStatus.RUNNING}
 											<div class="shrink-0">
-												<MetricsSparkline serverId={server.id} />
+												<MetricsSparkline points={sparkline(server.id)} />
 											</div>
 										{/if}
 									</div>

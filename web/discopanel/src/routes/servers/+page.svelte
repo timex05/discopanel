@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -21,6 +22,7 @@
 		TabRail
 	} from '$lib/components/app';
 	import MetricsSparkline from '$lib/components/metrics-sparkline.svelte';
+	import { createSparklines } from '$lib/hooks/sparklines.svelte';
 	import { routedAddresses } from '$lib/hostname';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 	import { serversStore, sortServersByActivity, claimFullStats } from '$lib/stores/servers';
@@ -73,6 +75,8 @@
 	] as const;
 
 	let servers = $derived($serversStore);
+	const showSparklines = new MediaQuery('min-width: 80rem');
+	const sparkline = createSparklines(() => (showSparklines.current ? servers : []));
 	let searchQuery = $state('');
 	let filter = $state<'all' | 'active' | 'stopped' | 'issues'>('all');
 	let sortKey = $state<SortKey>('activity');
@@ -367,7 +371,7 @@
 
 								{#if server.status === ServerStatus.RUNNING}
 									<div class="hidden xl:block">
-										<MetricsSparkline serverId={server.id} />
+										<MetricsSparkline points={sparkline(server.id)} />
 									</div>
 								{:else}
 									<div class="hidden w-24 xl:block"></div>

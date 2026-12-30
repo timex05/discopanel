@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/discohaus/discopanel/internal/db"
 	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -11,8 +12,6 @@ import (
 const (
 	// Raw samples kept one day before rollup
 	historyRawRetention = 24 * time.Hour
-	// Rollup bucket width in seconds
-	historyRollupSeconds = 300
 	// Rollup samples kept thirty days
 	historyRollupRetention = 30 * 24 * time.Hour
 )
@@ -109,10 +108,10 @@ func (c *Collector) maintainHistory() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	if err := c.store.RollupMetricsSamples(ctx, time.Now().UTC().Add(-historyRawRetention), historyRollupSeconds); err != nil {
+	if err := c.store.RollupMetricsSamples(ctx, time.Now().UTC().Add(-historyRawRetention), db.HistoryRollupSeconds); err != nil {
 		c.log.Warn("Metrics history: rollup failed: %v", err)
 	}
-	if err := c.store.PruneMetricsSamples(ctx, historyRollupSeconds, time.Now().UTC().Add(-historyRollupRetention)); err != nil {
+	if err := c.store.PruneMetricsSamples(ctx, db.HistoryRollupSeconds, time.Now().UTC().Add(-historyRollupRetention)); err != nil {
 		c.log.Warn("Metrics history: prune failed: %v", err)
 	}
 }

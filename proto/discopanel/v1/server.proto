@@ -175,6 +175,14 @@ service ServerService {
       object_id_field: "id"
     };
   }
+  // Last hour of TPS for server list sparklines
+  rpc GetServerSparklines(GetServerSparklinesRequest) returns (GetServerSparklinesResponse) {
+    option (discopanel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_READ
+      collection: true
+    };
+  }
   // Historical metrics samples for charts
   rpc GetServerMetricsHistory(GetServerMetricsHistoryRequest) returns (GetServerMetricsHistoryResponse) {
     option (discopanel.options.v1.perm) = {
@@ -569,6 +577,27 @@ message RestoreBackupRequest {
 // Restore outcome
 message RestoreBackupResponse {
   string message = 1;
+}
+
+// Servers displayed in the dashboard or server list
+message GetServerSparklinesRequest {
+  repeated string server_ids = 1;
+}
+
+// Points ordered oldest first for each readable server
+message GetServerSparklinesResponse {
+  map<string, ServerSparkline> series = 1;
+}
+
+// A server's TPS during the last hour
+message ServerSparkline {
+  repeated SparklinePoint points = 1;
+}
+
+// Time relative to the beginning of the requested hour
+message SparklinePoint {
+  uint32 offset_ms = 1;
+  double tps = 2;
 }
 
 // Metrics history query for one server
