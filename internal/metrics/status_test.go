@@ -11,7 +11,7 @@ import (
 func TestCachedContainerStatus(t *testing.T) {
 	now := time.Now()
 	server := &v1.Server{Id: "srv", ContainerId: "first", Status: v1.ServerStatus_SERVER_STATUS_STARTING, UpdatedAt: timestamppb.New(now)}
-	c := NewCollector(nil, nil, nil, nil, nil, CollectorConfig{StatsInterval: time.Minute})
+	c := NewCollector(nil, nil, nil, nil, nil, CollectorConfig{StatsInterval: time.Minute, HealthFailThreshold: 2})
 	check := func(want bool) {
 		t.Helper()
 		got, ok := c.CachedContainerStatus(server)
@@ -19,8 +19,11 @@ func TestCachedContainerStatus(t *testing.T) {
 			t.Fatalf("cached status = %v, %v, want hit = %v", got, ok, want)
 		}
 	}
+	record := func(status v1.ServerStatus, at time.Time) {
+		c.recordContainerStatus(server, status, at, c.containerStatusGen(server.Id))
+	}
 	check(false)
-	c.recordContainerStatus(server, v1.ServerStatus_SERVER_STATUS_RUNNING, now)
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now)
 	check(true)
 	server.ContainerId = "second"
 	check(false)
@@ -28,13 +31,42 @@ func TestCachedContainerStatus(t *testing.T) {
 	server.UpdatedAt = timestamppb.New(now.Add(time.Second))
 	check(false)
 	server.UpdatedAt = timestamppb.New(now)
-	c.recordContainerStatus(server, v1.ServerStatus_SERVER_STATUS_RUNNING, now.Add(-6*time.Second))
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now.Add(-6*time.Second))
 	// Unrelated metrics updates must not extend status freshness.
 	c.SetAgentConnected(server.Id, true)
 	check(false)
-	c.recordContainerStatus(server, v1.ServerStatus_SERVER_STATUS_STARTING, now)
+	record(v1.ServerStatus_SERVER_STATUS_STARTING, now)
 	check(false)
-	c.recordContainerStatus(server, v1.ServerStatus_SERVER_STATUS_RUNNING, now)
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now)
 	c.RemoveMetrics(server.Id)
 	check(false)
+
+	// Changing LastStarted within the same UpdatedAt second must invalidate cache.
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now)
+	check(true)
+	server.LastStarted = timestamppb.New(now.Add(500 * time.Millisecond))
+	check(false)
+
+	// Abrupt agent disconnect must invalidate cached container status.
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now)
+	check(true)
+	c.SetAgentConnected(server.Id, false)
+	check(false)
+
+	// Explicit invalidation must drop cached status and reject stale in-flight samples.
+	gen := c.containerStatusGen(server.Id)
+	record(v1.ServerStatus_SERVER_STATUS_RUNNING, now)
+	check(true)
+	c.InvalidateContainerStatus(server.Id)
+	check(false)
+	c.recordContainerStatus(server, v1.ServerStatus_SERVER_STATUS_RUNNING, now, gen)
+	check(false)
+
+	// Health crossing failure threshold reports a boundary change.
+	if c.recordHealth(server.ContainerId, now, false) {
+		t.Fatal("first failure should not cross threshold=2")
+	}
+	if !c.recordHealth(server.ContainerId, now, false) {
+		t.Fatal("second failure should cross threshold=2")
+	}
 }

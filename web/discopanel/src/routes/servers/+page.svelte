@@ -105,13 +105,16 @@
 			.finally(() => (initialLoading = false));
 		const clock = setInterval(() => (now = new Date()), 30000);
 		pollLobbyWaiting();
-		const lobbyPoll = setInterval(() => {
+		const onLobbyPoll = () => {
 			if (!document.hidden) void pollLobbyWaiting();
-		}, 10000);
+		};
+		const lobbyPoll = setInterval(onLobbyPoll, 10000);
+		document.addEventListener('visibilitychange', onLobbyPoll);
 		return () => {
 			release();
 			clearInterval(clock);
 			clearInterval(lobbyPoll);
+			document.removeEventListener('visibilitychange', onLobbyPoll);
 		};
 	});
 
@@ -370,7 +373,7 @@
 								</div>
 
 								{#if server.status === ServerStatus.RUNNING}
-									<div class="hidden xl:block">
+									<div class="hidden w-24 xl:block">
 										<MetricsSparkline points={sparkline(server.id)} />
 									</div>
 								{:else}

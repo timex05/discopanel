@@ -218,6 +218,7 @@ func main() {
 	prov := provisioner.New(store, dockerClient, cfg, rec, log)
 	lifecycleManager := lifecycle.NewManager(store, dockerClient, prov, sender, proxyManager, eventBus, cfg, rec, log)
 	lifecycleManager.SetPlayerCounter(metricsCollector)
+	lifecycleManager.SetStatusInvalidator(metricsCollector)
 
 	// Let proxy handle paused pings and wake-on-connect
 	proxyManager.SetServerGate(lifecycleManager)

@@ -16,6 +16,8 @@ func (c *Collector) SetAgentConnected(serverID string, connected bool) {
 			m.AgentReady = false
 			m.PSIAvailable = false
 			m.GCLogWindowAt = time.Time{}
+			m.statusGen++
+			m.containerStatus = containerStatusSample{}
 		}
 		m.LastUpdated = time.Now()
 	})
@@ -46,7 +48,9 @@ func (c *Collector) ApplyAgentReady(ctx context.Context, serverID string, startu
 	if err != nil || !info.Running {
 		return
 	}
-	c.recordHealth(server.ContainerId, info.StartedAt, true)
+	if c.recordHealth(server.ContainerId, info.StartedAt, true) {
+		c.InvalidateContainerStatus(serverID)
+	}
 }
 
 // Sets minimum exit timestamp from saved ack file

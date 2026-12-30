@@ -31,6 +31,28 @@ func NewFrontendHandler(build fs.FS) http.Handler {
 	})
 }
 
+type encodingCandidate struct {
+	name   string
+	suffix string
+}
+
+// Preserves Content-Length on 200 OK precompressed assets without altering 206/304/4xx responses.
+type contentLengthWriter struct {
+	http.ResponseWriter
+	size string
+}
+
+func (w *contentLengthWriter) WriteHeader(code int) {
+	if code == http.StatusOK && w.Header().Get("Content-Length") == "" {
+		w.Header().Set("Content-Length", w.size)
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *contentLengthWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func serveFile(w http.ResponseWriter, r *http.Request, files http.FileSystem, name string) bool {
 	f, err := files.Open(name)
 	if err != nil {
@@ -44,12 +66,24 @@ func serveFile(w http.ResponseWriter, r *http.Request, files http.FileSystem, na
 	w.Header().Set("Cache-Control", cachePolicy(name))
 	w.Header().Add("Vary", "Accept-Encoding")
 	// Serve the build's compressed bytes under the original filename and MIME type.
-	if encoding, suffix := preferredEncoding(r.Header.Values("Accept-Encoding")); suffix != "" {
-		if compressed, err := files.Open(name + suffix); err == nil {
-			defer compressed.Close()
-			w.Header().Set("Content-Encoding", encoding)
-			f = compressed
+	for _, candidate := range preferredEncodings(r.Header.Values("Accept-Encoding")) {
+		compressed, err := files.Open(name + candidate.suffix)
+		if err != nil {
+			continue
 		}
+		compressedStat, err := compressed.Stat()
+		if err != nil || compressedStat.IsDir() {
+			compressed.Close()
+			continue
+		}
+		defer compressed.Close()
+		w.Header().Set("Content-Encoding", candidate.name)
+		w = &contentLengthWriter{
+			ResponseWriter: w,
+			size:           strconv.FormatInt(compressedStat.Size(), 10),
+		}
+		f = compressed
+		break
 	}
 	http.ServeContent(w, r, name, stat.ModTime(), f)
 	return true
@@ -63,7 +97,7 @@ func cachePolicy(name string) string {
 }
 
 // Prefer Brotli when the client gives both formats equal weight.
-func preferredEncoding(headers []string) (string, string) {
+func preferredEncodings(headers []string) []encodingCandidate {
 	weights := map[string]float64{}
 	for _, header := range headers {
 		for entry := range strings.SplitSeq(header, ",") {
@@ -87,12 +121,17 @@ func preferredEncoding(headers []string) (string, string) {
 		}
 		return weights["*"]
 	}
+	identity := quality("identity")
 	br, gzip := quality("br"), quality("gzip")
-	if br > 0 && br >= gzip && br >= weights["identity"] {
-		return "br", ".br"
+	var candidates []encodingCandidate
+	if br > 0 && br >= identity {
+		candidates = append(candidates, encodingCandidate{name: "br", suffix: ".br"})
 	}
-	if gzip > 0 && gzip >= weights["identity"] {
-		return "gzip", ".gz"
+	if gzip > 0 && gzip >= identity {
+		candidates = append(candidates, encodingCandidate{name: "gzip", suffix: ".gz"})
 	}
-	return "", ""
+	if len(candidates) == 2 && gzip > br {
+		candidates[0], candidates[1] = candidates[1], candidates[0]
+	}
+	return candidates
 }

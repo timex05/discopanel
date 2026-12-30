@@ -1,8 +1,11 @@
 package rpc
 
 import (
+	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -194,6 +197,16 @@ func (s *Server) setupHandler() {
 	s.handler = h2c.NewHandler(mux, &http2.Server{})
 }
 
+// Rejects compressed RPC requests before authentication to prevent gzip-bomb amplification.
+type rejectRequestDecompressor struct{}
+
+func (rejectRequestDecompressor) Read([]byte) (int, error) {
+	return 0, connect.NewError(connect.CodeUnimplemented, errors.New("compressed requests are not supported"))
+}
+
+func (rejectRequestDecompressor) Close() error          { return nil }
+func (rejectRequestDecompressor) Reset(io.Reader) error { return nil }
+
 // Builds shared Connect interceptors and request size limits
 func (s *Server) handlerOptions() []connect.HandlerOption {
 	interceptors := []connect.Interceptor{
@@ -205,7 +218,12 @@ func (s *Server) handlerOptions() []connect.HandlerOption {
 		connect.WithInterceptors(interceptors...),
 		// Cap request body size before authentication runs
 		connect.WithReadMaxBytes(s.readMaxBytes()),
-		// Use Connect's negotiated gzip for larger responses.
+		// Negotiate gzip for larger responses while rejecting compressed requests.
+		connect.WithCompression(
+			"gzip",
+			func() connect.Decompressor { return rejectRequestDecompressor{} },
+			func() connect.Compressor { return gzip.NewWriter(io.Discard) },
+		),
 		connect.WithCompressMinBytes(1024),
 	}
 }
@@ -387,6 +405,7 @@ var pollingProcedures = []string{
 	discopanelv1connect.FileServiceGetExtractionStatusProcedure,
 	discopanelv1connect.ServerServiceGetServerPerformanceReportProcedure,
 	discopanelv1connect.ServerServiceGetServerActionsProcedure,
+	discopanelv1connect.ServerServiceGetServerSparklinesProcedure,
 	discopanelv1connect.ModuleServiceGetModuleLogsProcedure,
 	discopanelv1connect.ModuleServiceListModulesProcedure,
 	discopanelv1connect.ModuleServiceListModulePromptsProcedure,

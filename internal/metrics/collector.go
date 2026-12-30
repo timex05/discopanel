@@ -21,6 +21,7 @@ import (
 )
 
 type ServerMetrics struct {
+	statusGen       uint64
 	containerStatus containerStatusSample
 
 	ServerID      string
@@ -445,14 +446,16 @@ func (c *Collector) collectDockerStats() {
 			continue
 		}
 
+		gen := c.containerStatusGen(server.Id)
 		// A slow inspection must not extend status freshness.
 		checkedAt := time.Now()
 		status, err := c.docker.GetContainerStatus(ctx, server.ContainerId)
-		c.recordContainerStatus(server, status, checkedAt)
 		if err != nil {
+			c.InvalidateContainerStatus(server.Id)
 			// Keep the last resource samples on transient Docker errors.
 			continue
 		}
+		c.recordContainerStatus(server, status, checkedAt, gen)
 		// Zero out live stats for stopped containers
 		if status != v1.ServerStatus_SERVER_STATUS_RUNNING && status != v1.ServerStatus_SERVER_STATUS_UNHEALTHY && status != v1.ServerStatus_SERVER_STATUS_STARTING {
 			c.updateMetrics(server.Id, func(m *ServerMetrics) {
@@ -610,6 +613,7 @@ func (c *Collector) onLifecycleEvent(ctx context.Context, e events.Event) {
 	default:
 		return
 	}
+	c.InvalidateContainerStatus(e.ServerId)
 	go func() {
 		lookupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -646,8 +650,8 @@ func (c *Collector) RemoveMetrics(serverID string) {
 	c.clearLifecycle(serverID)
 }
 
-// Updates container health state from one SLP check
-func (c *Collector) recordHealth(containerID string, startedAt time.Time, ok bool) {
+// Updates container health state from one SLP check and reports boundary changes
+func (c *Collector) recordHealth(containerID string, startedAt time.Time, ok bool) bool {
 	c.healthMu.Lock()
 	defer c.healthMu.Unlock()
 
@@ -657,12 +661,15 @@ func (c *Collector) recordHealth(containerID string, startedAt time.Time, ok boo
 		h = &containerHealth{startedAt: startedAt}
 		c.health[containerID] = h
 	}
+	threshold := c.collectorConfig.HealthFailThreshold
 	if !ok {
 		h.consecutiveFails++
-		return
+		return h.consecutiveFails >= threshold
 	}
+	changed := !h.everHealthy || h.consecutiveFails >= threshold
 	h.everHealthy = true
 	h.consecutiveFails = 0
+	return changed
 }
 
 func (c *Collector) clearHealth(containerID string) {
@@ -768,6 +775,7 @@ func (c *Collector) collectSLPData() {
 		info, err := c.docker.GetContainerRunInfo(ctx, server.ContainerId)
 		if err != nil || !info.Running || info.Paused {
 			c.clearHealth(server.ContainerId)
+			c.InvalidateContainerStatus(server.Id)
 			c.updateMetrics(server.Id, func(m *ServerMetrics) {
 				m.SlpAvailable = false
 			})
@@ -778,7 +786,9 @@ func (c *Collector) collectSLPData() {
 		if err != nil {
 			c.log.Debug("Metrics collector SLP: failed to get container IP for %s: %v", server.Id, err)
 			// Fall back to agent readiness when container IP fails
-			c.recordHealth(server.ContainerId, info.StartedAt, c.GetMetrics(server.Id).agentHealthProof())
+			if c.recordHealth(server.ContainerId, info.StartedAt, c.GetMetrics(server.Id).agentHealthProof()) {
+				c.InvalidateContainerStatus(server.Id)
+			}
 			c.updateMetrics(server.Id, func(m *ServerMetrics) {
 				m.SlpAvailable = false
 			})
@@ -796,14 +806,18 @@ func (c *Collector) collectSLPData() {
 		if err != nil {
 			c.log.Debug("Metrics collector SLP: failed to ping %s (%s:%d): %v", server.Id, containerIP, port, err)
 			// Keep healthy if agent is ready despite failed SLP
-			c.recordHealth(server.ContainerId, info.StartedAt, c.GetMetrics(server.Id).agentHealthProof())
+			if c.recordHealth(server.ContainerId, info.StartedAt, c.GetMetrics(server.Id).agentHealthProof()) {
+				c.InvalidateContainerStatus(server.Id)
+			}
 			c.updateMetrics(server.Id, func(m *ServerMetrics) {
 				m.SlpAvailable = false
 			})
 			continue
 		}
 
-		c.recordHealth(server.ContainerId, info.StartedAt, true)
+		if c.recordHealth(server.ContainerId, info.StartedAt, true) {
+			c.InvalidateContainerStatus(server.Id)
+		}
 
 		// Do not overwrite fresh agent player counts with SLP
 		c.updateMetrics(server.Id, func(m *ServerMetrics) {

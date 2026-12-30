@@ -32,18 +32,24 @@ type PlayerCounter interface {
 	PlayersOnline(serverID string) (count int, known bool)
 }
 
+// Invalidates cached Docker container status across lifecycle transitions
+type StatusInvalidator interface {
+	InvalidateContainerStatus(serverID string)
+}
+
 type Manager struct {
-	store    *storage.Store
-	docker   *docker.Client
-	prov     *provisioner.Provisioner
-	sender   *command.Sender
-	proxy    *proxy.Manager
-	bus      *events.Bus
-	cfg      *config.Config
-	log      *logger.Logger
-	rec      *metrics.Recorder
-	players  PlayerCounter
-	streamer *logger.LogStreamer
+	store             *storage.Store
+	docker            *docker.Client
+	prov              *provisioner.Provisioner
+	sender            *command.Sender
+	proxy             *proxy.Manager
+	bus               *events.Bus
+	cfg               *config.Config
+	log               *logger.Logger
+	rec               *metrics.Recorder
+	players           PlayerCounter
+	statusInvalidator StatusInvalidator
+	streamer          *logger.LogStreamer
 
 	// Per-server transition gate rejects overlapping operations
 	startMu     sync.Mutex
@@ -94,6 +100,17 @@ func (m *Manager) SetPlayerCounter(pc PlayerCounter) {
 	m.players = pc
 }
 
+// Sets container status cache invalidator after construction
+func (m *Manager) SetStatusInvalidator(si StatusInvalidator) {
+	m.statusInvalidator = si
+}
+
+func (m *Manager) invalidateStatus(serverID string) {
+	if m.statusInvalidator != nil {
+		m.statusInvalidator.InvalidateContainerStatus(serverID)
+	}
+}
+
 // Attaches log streamer for container console output
 func (m *Manager) SetLogStreamer(streamer *logger.LogStreamer) {
 	m.streamer = streamer
@@ -110,11 +127,13 @@ func (m *Manager) console(serverID, format string, args ...any) {
 // Claims the transition slot for one server
 func (m *Manager) claim(serverID, kind string) error {
 	m.startMu.Lock()
-	defer m.startMu.Unlock()
 	if current := m.transitions[serverID]; current != "" {
+		m.startMu.Unlock()
 		return fmt.Errorf("server is busy, %s in progress", current)
 	}
 	m.transitions[serverID] = kind
+	m.startMu.Unlock()
+	m.invalidateStatus(serverID)
 	return nil
 }
 
@@ -123,6 +142,7 @@ func (m *Manager) release(serverID string) {
 	m.startMu.Lock()
 	delete(m.transitions, serverID)
 	m.startMu.Unlock()
+	m.invalidateStatus(serverID)
 }
 
 // Runs transition exclusively for one server
@@ -170,6 +190,7 @@ func (m *Manager) setStatus(ctx context.Context, server *v1.Server, status v1.Se
 	if err := m.store.UpdateServerFields(ctx, server.Id, map[string]any{"status": status}); err != nil {
 		m.log.Error("lifecycle: failed to persist status %s for %s: %v", protometa.Name(status), server.Name, err)
 	}
+	m.invalidateStatus(server.Id)
 	m.syncRoute(server)
 }
 

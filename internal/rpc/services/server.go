@@ -947,7 +947,8 @@ func (s *ServerService) recreateAfterConfigChange(ctx context.Context, server *v
 
 	// Recreate running servers through the full lifecycle manager
 	if wasRunning {
-		s.runLifecycleAsync(ctx, server, 2*time.Hour, "recreate", s.lifecycle.Recreate)
+		s.metricsCollector.InvalidateContainerStatus(server.Id)
+	s.runLifecycleAsync(ctx, server, 2*time.Hour, "recreate", s.lifecycle.Recreate)
 		return
 	}
 
@@ -1086,6 +1087,7 @@ func (s *ServerService) StartServer(ctx context.Context, req *connect.Request[v1
 	if err := s.store.UpdateServerFields(ctx, server.Id, map[string]any{"status": v1.ServerStatus_SERVER_STATUS_PROVISIONING}); err != nil {
 		s.log.Error("Failed to update server status: %v", err)
 	}
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 
 	s.lifecycle.RunStartAsync(detach(ctx), server.Id)
 
@@ -1113,6 +1115,7 @@ func (s *ServerService) StopServer(ctx context.Context, req *connect.Request[v1.
 	if err := s.store.UpdateServerFields(ctx, server.Id, map[string]any{"status": v1.ServerStatus_SERVER_STATUS_STOPPING}); err != nil {
 		s.log.Error("Failed to update server status: %v", err)
 	}
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 
 	s.runLifecycleAsync(ctx, server, 15*time.Minute, "stop", s.lifecycle.Stop)
 
@@ -1128,6 +1131,7 @@ func (s *ServerService) RestartServer(ctx context.Context, req *connect.Request[
 		return nil, err
 	}
 
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 	s.runLifecycleAsync(ctx, server, 2*time.Hour, "restart", s.lifecycle.Restart)
 
 	return connect.NewResponse(&v1.RestartServerResponse{
@@ -1142,6 +1146,7 @@ func (s *ServerService) RecreateServer(ctx context.Context, req *connect.Request
 		return nil, err
 	}
 
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 	s.runLifecycleAsync(ctx, server, 2*time.Hour, "recreate", s.lifecycle.Recreate)
 
 	return connect.NewResponse(&v1.RecreateServerResponse{

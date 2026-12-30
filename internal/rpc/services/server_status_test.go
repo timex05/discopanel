@@ -14,6 +14,7 @@ import (
 	"github.com/discohaus/discopanel/internal/auth"
 	storage "github.com/discohaus/discopanel/internal/db"
 	"github.com/discohaus/discopanel/internal/docker"
+	"github.com/discohaus/discopanel/internal/lifecycle"
 	"github.com/discohaus/discopanel/internal/metrics"
 	"github.com/discohaus/discopanel/internal/rbac"
 	"github.com/discohaus/discopanel/pkg/config"
@@ -57,6 +58,12 @@ func TestListServersReusesCollectorStatus(t *testing.T) {
 			fmt.Fprintf(w, `{"State":{"Status":%q}}`, status)
 		case strings.HasSuffix(r.URL.Path, "/containers/container/stats"):
 			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		case strings.HasSuffix(r.URL.Path, "/containers/container/pause"):
+			paused.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/containers/container/unpause"):
+			paused.Store(false)
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected Docker request %s", r.URL)
 			http.NotFound(w, r)
@@ -98,4 +105,35 @@ func TestListServersReusesCollectorStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	list(v1.ServerStatus_SERVER_STATUS_PAUSED, 2)
+
+	// Same-second lifecycle transitions reusing the container ID and ending in the same
+	// DB status must still invalidate CachedContainerStatus.
+	rec := metrics.NewRecorder(store, log)
+	lm := lifecycle.NewManager(store, client, nil, nil, nil, nil, cfg, rec, log)
+	lm.SetStatusInvalidator(collector)
+	svc.lifecycle = lm
+
+	paused.Store(false)
+	if err := store.UpdateServerFields(ctx, server.Id, map[string]any{"status": v1.ServerStatus_SERVER_STATUS_RUNNING}); err != nil {
+		t.Fatal(err)
+	}
+	// Fresh collector sample caches RUNNING for the current DB updated_at second.
+	if err := collector.Start(); err != nil {
+		t.Fatal(err)
+	}
+	collector.Stop()
+	beforeLifecycle := inspections.Load()
+	list(v1.ServerStatus_SERVER_STATUS_RUNNING, beforeLifecycle)
+
+	// Pause and wake within the same calendar second, leaving DB status RUNNING again.
+	if err := lm.Pause(ctx, server.Id); err != nil {
+		t.Fatal(err)
+	}
+	if err := lm.Wake(ctx, server.Id); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate container transitioning to paused after wake; cache must not mask it.
+	paused.Store(true)
+	afterLifecycle := inspections.Load()
+	list(v1.ServerStatus_SERVER_STATUS_PAUSED, afterLifecycle+1)
 }
