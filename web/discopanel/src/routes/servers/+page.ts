@@ -1,8 +1,6 @@
-import { canPrefetch, proxyStatusCache } from '$lib/cache/panel-data';
+import { proxyStatusCache } from '$lib/cache/panel-data';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = () => {
-	if (canPrefetch()) {
-		proxyStatusCache.prefetch();
-	}
+	proxyStatusCache.prefetch();
 };

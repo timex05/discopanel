@@ -12,7 +12,7 @@
 	import type { PropertyCategory } from '$lib/proto/discopanel/v1/properties_pb';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import { globalSettingsCache } from '$lib/cache/panel-data';
-	import { createLazyComponent } from '$lib/cache/resource-cache';
+	import { createLazyComponent } from '$lib/cache/lazy-component.svelte';
 	import {
 		authStore,
 		canReadSettings,
@@ -57,32 +57,7 @@
 	let loading = $state(initialGlobal.length === 0);
 	let saving = $state(false);
 	let tabPane = $state<HTMLDivElement | null>(null);
-	let tabChunkTick = $state(0);
 	let tabLoadError = $state<string | null>(null);
-	const NetworkTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyNetwork.get();
-	});
-	const LogsTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyLogs.get();
-	});
-	const AuthTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyAuth.get();
-	});
-	const SupportTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazySupport.get();
-	});
-	const UsersTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyUsers.get();
-	});
-	const RolesTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyRoles.get();
-	});
 
 	function preloadTab(key: string) {
 		switch (key) {
@@ -111,22 +86,22 @@
 		let pending: Promise<unknown> | null = null;
 		switch (tab) {
 			case 'network':
-				if (!lazyNetwork.get()) pending = lazyNetwork.load();
+				if (!lazyNetwork.current) pending = lazyNetwork.load();
 				break;
 			case 'auth':
-				if (!lazyAuth.get()) pending = lazyAuth.load();
+				if (!lazyAuth.current) pending = lazyAuth.load();
 				break;
 			case 'logs':
-				if (!lazyLogs.get()) pending = lazyLogs.load();
+				if (!lazyLogs.current) pending = lazyLogs.load();
 				break;
 			case 'support':
-				if (!lazySupport.get()) pending = lazySupport.load();
+				if (!lazySupport.current) pending = lazySupport.load();
 				break;
 			case 'users':
-				if (!lazyUsers.get()) pending = lazyUsers.load();
+				if (!lazyUsers.current) pending = lazyUsers.load();
 				break;
 			case 'roles':
-				if (!lazyRoles.get()) pending = lazyRoles.load();
+				if (!lazyRoles.current) pending = lazyRoles.load();
 				break;
 		}
 		if (!pending) {
@@ -134,15 +109,11 @@
 			return;
 		}
 		tabLoadError = null;
-		pending
-			.then(() => {
-				tabChunkTick++;
-			})
-			.catch(() => {
-				if (activeTab === tab) {
-					tabLoadError = 'Failed to load this tab. Try reloading the page.';
-				}
-			});
+		pending.catch(() => {
+			if (activeTab === tab) {
+				tabLoadError = 'Failed to load this tab. Try reloading the page.';
+			}
+		});
 	}
 
 	let showSettings = $derived($canReadSettings);
@@ -252,7 +223,8 @@
 			</Button>
 		</div>
 	{:else if showSettings && activeTab === 'network'}
-		{#if NetworkTab}
+		{#if lazyNetwork.current}
+			{@const NetworkTab = lazyNetwork.current}
 			<NetworkTab />
 		{:else}
 			<div class="flex h-64 items-center justify-center">
@@ -270,7 +242,8 @@
 				{:else}
 					<DefaultProperties categories={globalConfig} onSave={saveGlobalSettings} {saving} />
 				{/if}
-			{:else if LogsTab}
+			{:else if lazyLogs.current}
+				{@const LogsTab = lazyLogs.current}
 				<LogsTab />
 			{:else}
 				<div class="flex h-64 items-center justify-center">
@@ -283,7 +256,8 @@
 			<div class="mx-auto w-full max-w-6xl p-4 sm:p-6 2xl:max-w-7xl">
 				{#if visibleTabs.length > 0}
 					{#if activeTab === 'auth' && showSettings}
-						{#if AuthTab}
+						{#if lazyAuth.current}
+							{@const AuthTab = lazyAuth.current}
 							<AuthTab />
 						{:else}
 							<div class="flex h-64 items-center justify-center">
@@ -291,7 +265,8 @@
 							</div>
 						{/if}
 					{:else if activeTab === 'support' && showSettings}
-						{#if SupportTab}
+						{#if lazySupport.current}
+							{@const SupportTab = lazySupport.current}
 							<SupportTab />
 						{:else}
 							<div class="flex h-64 items-center justify-center">
@@ -299,7 +274,8 @@
 							</div>
 						{/if}
 					{:else if activeTab === 'users' && showUsers}
-						{#if UsersTab}
+						{#if lazyUsers.current}
+							{@const UsersTab = lazyUsers.current}
 							<UsersTab />
 						{:else}
 							<div class="flex h-64 items-center justify-center">
@@ -307,7 +283,8 @@
 							</div>
 						{/if}
 					{:else if activeTab === 'roles' && showRoles}
-						{#if RolesTab}
+						{#if lazyRoles.current}
+							{@const RolesTab = lazyRoles.current}
 							<RolesTab />
 						{:else}
 							<div class="flex h-64 items-center justify-center">

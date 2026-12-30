@@ -6,7 +6,7 @@
 	import { rpcClient, rpcErrorMessage, silentCallOptions } from '$lib/api/rpc-client';
 	import { serversStore } from '$lib/stores/servers';
 	import { dockerImagesCache } from '$lib/cache/panel-data';
-	import { createLazyComponent } from '$lib/cache/resource-cache';
+	import { createLazyComponent } from '$lib/cache/lazy-component.svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
 	import { registerRefresh } from '$lib/stores/refresh';
@@ -134,45 +134,8 @@
 	// Available Docker runtime images for Java version matching
 	let runtimeImages = $state<DockerImage[]>(dockerImagesCache.peek()?.images ?? []);
 
-	// Track loaded lazy tab chunks and surface transient chunk load failures cleanly
-	let tabChunkTick = $state(0);
+	// Surface transient lazy tab chunk load failures cleanly
 	let tabLoadError = $state<string | null>(null);
-	const ConsoleTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyConsole.get();
-	});
-	const FilesTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyFiles.get();
-	});
-	const BackupsTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyBackups.get();
-	});
-	const ModsTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyMods.get();
-	});
-	const PropertiesTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyProperties.get();
-	});
-	const SettingsTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazySettings.get();
-	});
-	const ModulesTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyModules.get();
-	});
-	const TasksTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyTasks.get();
-	});
-	const RoutingTab = $derived.by(() => {
-		void tabChunkTick;
-		return lazyRouting.get();
-	});
 
 	function preloadTab(key: string) {
 		switch (key) {
@@ -208,30 +171,30 @@
 		let pending: Promise<unknown> | null = null;
 		switch (tab) {
 			case 'console':
-				if (!lazyConsole.get()) pending = lazyConsole.load();
+				if (!lazyConsole.current) pending = lazyConsole.load();
 				break;
 			case 'settings':
-				if (!lazySettings.get()) pending = lazySettings.load();
+				if (!lazySettings.current) pending = lazySettings.load();
 				break;
 			case 'properties':
-				if (!lazyProperties.get()) pending = lazyProperties.load();
+				if (!lazyProperties.current) pending = lazyProperties.load();
 				break;
 			case 'mods':
-				if (!lazyMods.get()) pending = lazyMods.load();
+				if (!lazyMods.current) pending = lazyMods.load();
 				break;
 			case 'files':
-				if (!lazyFiles.get() || !lazyBackups.get()) {
+				if (!lazyFiles.current || !lazyBackups.current) {
 					pending = Promise.all([lazyFiles.load(), lazyBackups.load()]);
 				}
 				break;
 			case 'network':
-				if (!lazyRouting.get()) pending = lazyRouting.load();
+				if (!lazyRouting.current) pending = lazyRouting.load();
 				break;
 			case 'tasks':
-				if (!lazyTasks.get()) pending = lazyTasks.load();
+				if (!lazyTasks.current) pending = lazyTasks.load();
 				break;
 			case 'modules':
-				if (!lazyModules.get()) pending = lazyModules.load();
+				if (!lazyModules.current) pending = lazyModules.load();
 				break;
 		}
 		if (!pending) {
@@ -239,15 +202,11 @@
 			return;
 		}
 		tabLoadError = null;
-		pending
-			.then(() => {
-				tabChunkTick++;
-			})
-			.catch(() => {
-				if (activeTab === tab) {
-					tabLoadError = 'Failed to load this tab. Try reloading the page.';
-				}
-			});
+		pending.catch(() => {
+			if (activeTab === tab) {
+				tabLoadError = 'Failed to load this tab. Try reloading the page.';
+			}
+		});
 	}
 
 	$effect(() => {
@@ -704,7 +663,8 @@
 						</Button>
 					</div>
 				{:else if activeTab === 'console'}
-					{#if ConsoleTab}
+					{#if lazyConsole.current}
+						{@const ConsoleTab = lazyConsole.current}
 						<ConsoleTab {server} active={true} />
 					{:else}
 						<div class="flex h-64 items-center justify-center">
@@ -712,7 +672,9 @@
 						</div>
 					{/if}
 				{:else if activeTab === 'files'}
-					{#if FilesTab && BackupsTab}
+					{#if lazyFiles.current && lazyBackups.current}
+						{@const FilesTab = lazyFiles.current}
+						{@const BackupsTab = lazyBackups.current}
 						<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
 							<div class="flex min-h-[calc(100%-4rem)] flex-1 shrink-0 flex-col">
 								<FilesTab {server} active={true} />
@@ -725,7 +687,8 @@
 						</div>
 					{/if}
 				{:else if activeTab === 'mods'}
-					{#if ModsTab}
+					{#if lazyMods.current}
+						{@const ModsTab = lazyMods.current}
 						{#key `${server.id}:${server.modLoader}`}
 							<ModsTab {server} {modsDirectory} />
 						{/key}
@@ -735,7 +698,8 @@
 						</div>
 					{/if}
 				{:else if activeTab === 'properties'}
-					{#if PropertiesTab}
+					{#if lazyProperties.current}
+						{@const PropertiesTab = lazyProperties.current}
 						<PropertiesTab {server} onUpdate={loadServer} />
 					{:else}
 						<div class="flex h-64 items-center justify-center">
@@ -743,7 +707,8 @@
 						</div>
 					{/if}
 				{:else if activeTab === 'settings'}
-					{#if SettingsTab}
+					{#if lazySettings.current}
+						{@const SettingsTab = lazySettings.current}
 						<SettingsTab {server} onUpdate={loadServer} />
 					{:else}
 						<div class="flex h-64 items-center justify-center">
@@ -774,7 +739,8 @@
 							<ServerMetricsCharts {server} />
 						</div>
 					{:else if activeTab === 'modules'}
-						{#if ModulesTab}
+						{#if lazyModules.current}
+							{@const ModulesTab = lazyModules.current}
 							<ModulesTab
 								{server}
 								active={true}
@@ -788,7 +754,8 @@
 							</div>
 						{/if}
 					{:else if activeTab === 'tasks'}
-						{#if TasksTab}
+						{#if lazyTasks.current}
+							{@const TasksTab = lazyTasks.current}
 							<TasksTab {server} active={true} />
 						{:else}
 							<div class="flex h-64 items-center justify-center">
@@ -796,7 +763,8 @@
 							</div>
 						{/if}
 					{:else if activeTab === 'network'}
-						{#if RoutingTab}
+						{#if lazyRouting.current}
+							{@const RoutingTab = lazyRouting.current}
 							<RoutingTab {server} active={true} />
 						{:else}
 							<div class="flex h-64 items-center justify-center">

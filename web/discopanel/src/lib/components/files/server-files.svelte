@@ -13,7 +13,7 @@
 	import { ExtractionState } from '$lib/proto/discopanel/v1/file_pb';
 	import { formatBytes } from '$lib/utils';
 	import { uploadFile, cancelUpload, type UploadProgress } from '$lib/utils/chunked-upload';
-	import { createLazyComponent } from '$lib/cache/resource-cache';
+	import { createLazyComponent } from '$lib/cache/lazy-component.svelte';
 	import FileToolbar from './file-toolbar.svelte';
 	import FileBulkActions from './file-bulk-actions.svelte';
 	import FileTree from './file-tree.svelte';
@@ -748,24 +748,14 @@
 		if (uploadProgress?.sessionId) cancelUpload(uploadProgress.sessionId).catch(() => {});
 	}
 	const lazyEditorDialog = createLazyComponent(() => import('./file-editor-dialog.svelte'));
-	let editorChunkTick = $state(0);
-	const EditorDialog = $derived.by(() => {
-		void editorChunkTick;
-		return lazyEditorDialog.get();
-	});
 
 	$effect(() => {
-		if (!showEditor || lazyEditorDialog.get()) return;
-		lazyEditorDialog
-			.load()
-			.then(() => {
-				editorChunkTick++;
-			})
-			.catch(() => {
-				notify.error('Failed to load file editor');
-				showEditor = false;
-				editingFile = null;
-			});
+		if (!showEditor || lazyEditorDialog.current) return;
+		lazyEditorDialog.load().catch(() => {
+			notify.error('Failed to load file editor');
+			showEditor = false;
+			editingFile = null;
+		});
 	});
 </script>
 
@@ -911,7 +901,8 @@
 	onDelete={ctxDelete}
 />
 
-{#if EditorDialog}
+{#if lazyEditorDialog.current}
+	{@const EditorDialog = lazyEditorDialog.current}
 	<EditorDialog
 		serverId={server.id}
 		file={editingFile}

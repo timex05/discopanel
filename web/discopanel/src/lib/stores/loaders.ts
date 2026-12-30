@@ -1,5 +1,5 @@
 import { derived, readable } from 'svelte/store';
-import { rpcClient } from '$lib/api/rpc-client';
+import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
 import type { ModLoaderInfo } from '$lib/proto/discopanel/v1/minecraft_pb';
 import type { ModLoader } from '$lib/proto/discopanel/v1/storage_pb';
 
@@ -8,7 +8,7 @@ let cache: Promise<ModLoaderInfo[]> | null = null;
 // Fetches and caches mod loader metadata once per session
 export function loadModLoaders(): Promise<ModLoaderInfo[]> {
 	cache ??= rpcClient.minecraft
-		.getModLoaders({})
+		.getModLoaders({}, silentCallOptions)
 		.then((r) => r.modloaders)
 		.catch((error) => {
 			cache = null;

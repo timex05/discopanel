@@ -1,6 +1,7 @@
 export interface ResourceCacheOptions {
 	ttlMs: number;
 	getScope?: () => string | null;
+	canPrefetch?: () => boolean;
 	now?: () => number;
 }
 
@@ -17,6 +18,7 @@ export function createResourceCache<T>(
 	options: ResourceCacheOptions
 ): CachedResource<T> {
 	const getScope = options.getScope ?? (() => null);
+	const allowPrefetch = options.canPrefetch ?? (() => true);
 	const now = options.now ?? (() => Date.now());
 	const ttlMs = options.ttlMs;
 
@@ -40,6 +42,12 @@ export function createResourceCache<T>(
 		}
 
 		const reqSeq = ++seq;
+		if (force) {
+			// Prevent older in-flight responses from repopulating cached before this forced load settles.
+			appliedSeq = reqSeq - 1;
+			if (hit) cached = { ...hit, expiresAt: 0 };
+		}
+
 		const promise = fetcher()
 			.then((value) => {
 				if (scope === getScope() && reqSeq > appliedSeq) {
@@ -64,6 +72,7 @@ export function createResourceCache<T>(
 		},
 		load,
 		prefetch() {
+			if (!allowPrefetch()) return;
 			const scope = getScope();
 			const hit = currentCached(scope);
 			if (hit && now() < hit.expiresAt) return;
@@ -80,43 +89,6 @@ export function createResourceCache<T>(
 			appliedSeq = ++seq;
 			cached = undefined;
 			pending = undefined;
-		}
-	};
-}
-
-export interface LazyComponent<T> {
-	get(): T | undefined;
-	load(): Promise<T>;
-	preload(): void;
-}
-
-export function createLazyComponent<T>(loader: () => Promise<{ default: T }>): LazyComponent<T> {
-	let loaded: T | undefined;
-	let pending: Promise<T> | undefined;
-
-	function load(): Promise<T> {
-		if (loaded) return Promise.resolve(loaded);
-		if (pending) return pending;
-		pending = loader()
-			.then((mod) => {
-				loaded = mod.default;
-				return loaded;
-			})
-			.finally(() => {
-				pending = undefined;
-			});
-		return pending;
-	}
-
-	return {
-		get() {
-			return loaded;
-		},
-		load,
-		preload() {
-			if (!loaded && !pending) {
-				void load().catch(() => {});
-			}
 		}
 	};
 }
