@@ -5,6 +5,7 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { EmptyState, ConfirmDialog, AddressSelect } from '$lib/components/app';
 	import { rpcClient, rpcErrorMessage, silentCallOptions } from '$lib/api/rpc-client';
+	import { moduleTemplatesCache } from '$lib/cache/panel-data';
 	import { notify } from '$lib/stores/activity.svelte';
 	import type { Module, ModuleTemplate } from '$lib/proto/discopanel/v1/storage_pb';
 	import { ModuleStatus, ModuleConfigSeverity } from '$lib/proto/discopanel/v1/storage_pb';
@@ -33,7 +34,9 @@
 	import { registerRefresh } from '$lib/stores/refresh';
 
 	let modules = $state<Module[]>([]);
-	let templates = $state<Record<string, ModuleTemplate>>({});
+	let templates = $state<Record<string, ModuleTemplate>>(
+		Object.fromEntries((moduleTemplatesCache.peek()?.templates ?? []).map((t) => [t.id, t]))
+	);
 	let loading = $state(true);
 	let actionLoading = $state<string | null>(null);
 	let aliasValues = $state<Record<string, Record<string, string>>>({});
@@ -108,7 +111,7 @@
 		loadTemplates();
 		loadModules();
 		return registerRefresh(() => {
-			loadTemplates();
+			loadTemplates(true);
 			loadModules(true);
 		});
 	});
@@ -147,9 +150,9 @@
 	}
 
 	// Load templates to validate required system module settings
-	async function loadTemplates() {
+	async function loadTemplates(force = false) {
 		try {
-			const response = await rpcClient.module.listModuleTemplates({}, silentCallOptions);
+			const response = await moduleTemplatesCache.load(force);
 			templates = Object.fromEntries(response.templates.map((t) => [t.id, t]));
 		} catch {
 			// Allow plain toggling if template loading fails

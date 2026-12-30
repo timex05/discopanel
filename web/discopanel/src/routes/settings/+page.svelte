@@ -3,19 +3,16 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import DefaultProperties from '$lib/components/default-properties.svelte';
-	import UserSettings from '$lib/components/user-settings.svelte';
-	import RoleSettings from '$lib/components/role-settings.svelte';
-	import NetworkTopology from '$lib/components/network/network-topology.svelte';
-	import AuthSettings from '$lib/components/auth-settings.svelte';
-	import SupportSettings from '$lib/components/support-settings.svelte';
-	import LogsSettings from '$lib/components/logs-settings.svelte';
 	import { PageHeader, EmptyState, TabRail } from '$lib/components/app';
+	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { registerRefresh } from '$lib/stores/refresh';
 	import { notify } from '$lib/stores/activity.svelte';
-	import { Settings } from '@lucide/svelte';
+	import { Loader2, Settings } from '@lucide/svelte';
 	import type { PropertyCategory } from '$lib/proto/discopanel/v1/properties_pb';
 	import { rpcClient } from '$lib/api/rpc-client';
+	import { globalSettingsCache } from '$lib/cache/panel-data';
+	import { createLazyComponent } from '$lib/cache/resource-cache';
 	import {
 		authStore,
 		canReadSettings,
@@ -23,6 +20,15 @@
 		canReadRoles,
 		authEnabled
 	} from '$lib/stores/auth';
+
+	const lazyNetwork = createLazyComponent(
+		() => import('$lib/components/network/network-topology.svelte')
+	);
+	const lazyAuth = createLazyComponent(() => import('$lib/components/auth-settings.svelte'));
+	const lazyLogs = createLazyComponent(() => import('$lib/components/logs-settings.svelte'));
+	const lazySupport = createLazyComponent(() => import('$lib/components/support-settings.svelte'));
+	const lazyUsers = createLazyComponent(() => import('$lib/components/user-settings.svelte'));
+	const lazyRoles = createLazyComponent(() => import('$lib/components/role-settings.svelte'));
 
 	const TABS = [
 		{
@@ -46,10 +52,98 @@
 		{ key: 'roles', label: 'Roles', desc: 'Permission sets assignable to users' }
 	] as const;
 
-	let globalConfig = $state<PropertyCategory[]>([]);
-	let loading = $state(true);
+	const initialGlobal = globalSettingsCache.peek() ?? [];
+	let globalConfig = $state<PropertyCategory[]>(initialGlobal);
+	let loading = $state(initialGlobal.length === 0);
 	let saving = $state(false);
 	let tabPane = $state<HTMLDivElement | null>(null);
+	let tabChunkTick = $state(0);
+	let tabLoadError = $state<string | null>(null);
+	const NetworkTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyNetwork.get();
+	});
+	const LogsTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyLogs.get();
+	});
+	const AuthTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyAuth.get();
+	});
+	const SupportTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazySupport.get();
+	});
+	const UsersTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyUsers.get();
+	});
+	const RolesTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyRoles.get();
+	});
+
+	function preloadTab(key: string) {
+		switch (key) {
+			case 'network':
+				lazyNetwork.preload();
+				break;
+			case 'auth':
+				lazyAuth.preload();
+				break;
+			case 'logs':
+				lazyLogs.preload();
+				break;
+			case 'support':
+				lazySupport.preload();
+				break;
+			case 'users':
+				lazyUsers.preload();
+				break;
+			case 'roles':
+				lazyRoles.preload();
+				break;
+		}
+	}
+
+	function loadActiveTabChunk(tab: string) {
+		let pending: Promise<unknown> | null = null;
+		switch (tab) {
+			case 'network':
+				if (!lazyNetwork.get()) pending = lazyNetwork.load();
+				break;
+			case 'auth':
+				if (!lazyAuth.get()) pending = lazyAuth.load();
+				break;
+			case 'logs':
+				if (!lazyLogs.get()) pending = lazyLogs.load();
+				break;
+			case 'support':
+				if (!lazySupport.get()) pending = lazySupport.load();
+				break;
+			case 'users':
+				if (!lazyUsers.get()) pending = lazyUsers.load();
+				break;
+			case 'roles':
+				if (!lazyRoles.get()) pending = lazyRoles.load();
+				break;
+		}
+		if (!pending) {
+			tabLoadError = null;
+			return;
+		}
+		tabLoadError = null;
+		pending
+			.then(() => {
+				tabChunkTick++;
+			})
+			.catch(() => {
+				if (activeTab === tab) {
+					tabLoadError = 'Failed to load this tab. Try reloading the page.';
+				}
+			});
+	}
 
 	let showSettings = $derived($canReadSettings);
 	let showUsers = $derived($canReadUsers && $authEnabled);
@@ -75,9 +169,9 @@
 		return defaultTab;
 	});
 
-	// Reset tab scroll position on tab switch
+	// Reset tab scroll position and ensure lazy tab chunk is loaded on tab switch
 	$effect(() => {
-		void activeTab;
+		loadActiveTabChunk(activeTab);
 		tabPane?.scrollTo({ top: 0 });
 	});
 
@@ -90,10 +184,9 @@
 	}
 
 	async function loadGlobalSettings(silent = false) {
-		if (!silent) loading = true;
+		if (!silent && globalConfig.length === 0) loading = true;
 		try {
-			const response = await rpcClient.properties.getGlobalSettings({});
-			globalConfig = response.categories;
+			globalConfig = await globalSettingsCache.load(silent);
 		} catch (error) {
 			notify.error('Failed to load global settings');
 			console.error(error);
@@ -110,6 +203,7 @@
 			});
 
 			globalConfig = response.categories;
+			globalSettingsCache.prime(response.categories);
 			notify.success('Global settings saved successfully');
 		} catch (error) {
 			notify.error('Failed to save global settings');
@@ -139,7 +233,7 @@
 </svelte:head>
 
 <div class="flex min-h-0 flex-1 flex-col">
-	<TabRail tabs={visibleTabs} value={activeTab} onValueChange={setTab}>
+	<TabRail tabs={visibleTabs} value={activeTab} onValueChange={setTab} onTabHover={preloadTab}>
 		{#snippet header()}
 			<PageHeader
 				title="Settings"
@@ -150,8 +244,21 @@
 		{/snippet}
 	</TabRail>
 
-	{#if showSettings && activeTab === 'network'}
-		<NetworkTopology />
+	{#if tabLoadError}
+		<div class="flex h-64 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+			<p>{tabLoadError}</p>
+			<Button size="sm" variant="outline" onclick={() => loadActiveTabChunk(activeTab)}>
+				Retry
+			</Button>
+		</div>
+	{:else if showSettings && activeTab === 'network'}
+		{#if NetworkTab}
+			<NetworkTab />
+		{:else}
+			<div class="flex h-64 items-center justify-center">
+				<Loader2 class="size-6 animate-spin text-muted-foreground" />
+			</div>
+		{/if}
 	{:else if showSettings && (activeTab === 'server-defaults' || activeTab === 'logs')}
 		<div class="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col p-4 sm:p-6 2xl:max-w-7xl">
 			{#if activeTab === 'server-defaults'}
@@ -163,8 +270,12 @@
 				{:else}
 					<DefaultProperties categories={globalConfig} onSave={saveGlobalSettings} {saving} />
 				{/if}
+			{:else if LogsTab}
+				<LogsTab />
 			{:else}
-				<LogsSettings />
+				<div class="flex h-64 items-center justify-center">
+					<Loader2 class="size-6 animate-spin text-muted-foreground" />
+				</div>
 			{/if}
 		</div>
 	{:else}
@@ -172,13 +283,37 @@
 			<div class="mx-auto w-full max-w-6xl p-4 sm:p-6 2xl:max-w-7xl">
 				{#if visibleTabs.length > 0}
 					{#if activeTab === 'auth' && showSettings}
-						<AuthSettings />
+						{#if AuthTab}
+							<AuthTab />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{:else if activeTab === 'support' && showSettings}
-						<SupportSettings />
+						{#if SupportTab}
+							<SupportTab />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{:else if activeTab === 'users' && showUsers}
-						<UserSettings />
+						{#if UsersTab}
+							<UsersTab />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{:else if activeTab === 'roles' && showRoles}
-						<RoleSettings />
+						{#if RolesTab}
+							<RolesTab />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{/if}
 				{:else if !$authStore.isLoading}
 					<div class="rounded-lg border bg-card">

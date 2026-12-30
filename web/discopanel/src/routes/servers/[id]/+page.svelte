@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { rpcClient, rpcErrorMessage, silentCallOptions } from '$lib/api/rpc-client';
 	import { serversStore } from '$lib/stores/servers';
+	import { dockerImagesCache } from '$lib/cache/panel-data';
+	import { createLazyComponent } from '$lib/cache/resource-cache';
 	import { resolve } from '$app/paths';
 	import { Button } from '$lib/components/ui/button';
 	import { registerRefresh } from '$lib/stores/refresh';
@@ -55,15 +58,20 @@
 	import ConnectionPanel from '$lib/components/server/overview/connection-panel.svelte';
 	import ResourcesPanel from '$lib/components/server/overview/resources-panel.svelte';
 	import ServerMetricsCharts from '$lib/components/server-metrics-charts.svelte';
-	import ServerConsole from '$lib/components/server-console.svelte';
-	import ServerSettings from '$lib/components/server-settings.svelte';
-	import ServerProperties from '$lib/components/server-properties.svelte';
-	import ServerMods from '$lib/components/server-mods.svelte';
-	import ServerFiles from '$lib/components/files/server-files.svelte';
-	import ServerBackups from '$lib/components/server-backups.svelte';
-	import ServerRouting from '$lib/components/server-routing.svelte';
-	import ServerTasks from '$lib/components/server-tasks.svelte';
-	import ServerModules from '$lib/components/server/ServerModules.svelte';
+
+	const lazyConsole = createLazyComponent(() => import('$lib/components/server-console.svelte'));
+	const lazySettings = createLazyComponent(() => import('$lib/components/server-settings.svelte'));
+	const lazyProperties = createLazyComponent(
+		() => import('$lib/components/server-properties.svelte')
+	);
+	const lazyMods = createLazyComponent(() => import('$lib/components/server-mods.svelte'));
+	const lazyFiles = createLazyComponent(() => import('$lib/components/files/server-files.svelte'));
+	const lazyBackups = createLazyComponent(() => import('$lib/components/server-backups.svelte'));
+	const lazyRouting = createLazyComponent(() => import('$lib/components/server-routing.svelte'));
+	const lazyTasks = createLazyComponent(() => import('$lib/components/server-tasks.svelte'));
+	const lazyModules = createLazyComponent(
+		() => import('$lib/components/server/ServerModules.svelte')
+	);
 
 	const DELETE_WARNING =
 		'This permanently stops and removes the container, deletes all server files and the world, and removes every mod and property.\nThis cannot be undone.';
@@ -124,12 +132,132 @@
 	}
 
 	// Available Docker runtime images for Java version matching
-	let runtimeImages = $state<DockerImage[]>([]);
+	let runtimeImages = $state<DockerImage[]>(dockerImagesCache.peek()?.images ?? []);
+
+	// Track loaded lazy tab chunks and surface transient chunk load failures cleanly
+	let tabChunkTick = $state(0);
+	let tabLoadError = $state<string | null>(null);
+	const ConsoleTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyConsole.get();
+	});
+	const FilesTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyFiles.get();
+	});
+	const BackupsTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyBackups.get();
+	});
+	const ModsTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyMods.get();
+	});
+	const PropertiesTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyProperties.get();
+	});
+	const SettingsTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazySettings.get();
+	});
+	const ModulesTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyModules.get();
+	});
+	const TasksTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyTasks.get();
+	});
+	const RoutingTab = $derived.by(() => {
+		void tabChunkTick;
+		return lazyRouting.get();
+	});
+
+	function preloadTab(key: string) {
+		switch (key) {
+			case 'console':
+				lazyConsole.preload();
+				break;
+			case 'settings':
+				lazySettings.preload();
+				break;
+			case 'properties':
+				lazyProperties.preload();
+				break;
+			case 'mods':
+				lazyMods.preload();
+				break;
+			case 'files':
+				lazyFiles.preload();
+				lazyBackups.preload();
+				break;
+			case 'network':
+				lazyRouting.preload();
+				break;
+			case 'tasks':
+				lazyTasks.preload();
+				break;
+			case 'modules':
+				lazyModules.preload();
+				break;
+		}
+	}
+
+	function loadActiveTabChunk(tab: TabKey) {
+		let pending: Promise<unknown> | null = null;
+		switch (tab) {
+			case 'console':
+				if (!lazyConsole.get()) pending = lazyConsole.load();
+				break;
+			case 'settings':
+				if (!lazySettings.get()) pending = lazySettings.load();
+				break;
+			case 'properties':
+				if (!lazyProperties.get()) pending = lazyProperties.load();
+				break;
+			case 'mods':
+				if (!lazyMods.get()) pending = lazyMods.load();
+				break;
+			case 'files':
+				if (!lazyFiles.get() || !lazyBackups.get()) {
+					pending = Promise.all([lazyFiles.load(), lazyBackups.load()]);
+				}
+				break;
+			case 'network':
+				if (!lazyRouting.get()) pending = lazyRouting.load();
+				break;
+			case 'tasks':
+				if (!lazyTasks.get()) pending = lazyTasks.load();
+				break;
+			case 'modules':
+				if (!lazyModules.get()) pending = lazyModules.load();
+				break;
+		}
+		if (!pending) {
+			tabLoadError = null;
+			return;
+		}
+		tabLoadError = null;
+		pending
+			.then(() => {
+				tabChunkTick++;
+			})
+			.catch(() => {
+				if (activeTab === tab) {
+					tabLoadError = 'Failed to load this tab. Try reloading the page.';
+				}
+			});
+	}
+
+	$effect(() => {
+		loadActiveTabChunk(activeTab);
+	});
 
 	onMount(() => {
 		const clock = setInterval(() => (now = new Date()), 30000);
-		rpcClient.minecraft
-			.getDockerImages({}, silentCallOptions)
+		dockerImagesCache
+			.load()
 			.then((res) => (runtimeImages = res.images))
 			.catch(() => {
 				// Fall back to raw Java version if fetch fails
@@ -167,8 +295,9 @@
 		const prev = untrack(() => prevServerId);
 		if (prev !== serverId) {
 			untrack(() => {
-				loading = true;
-				server = null;
+				const cached = get(serversStore).find((s) => s.id === serverId) ?? null;
+				server = cached;
+				loading = cached === null;
 				loadError = null;
 				prevServerId = serverId;
 				modulePrompts = [];
@@ -395,7 +524,7 @@
 	{@const srv = server}
 	{@const fillTab = FILL_TABS.includes(activeTab)}
 	<div class="flex min-h-0 flex-1 flex-col">
-		<TabRail tabs={visibleTabs} value={activeTab} onValueChange={setTab}>
+		<TabRail tabs={visibleTabs} value={activeTab} onValueChange={setTab} onTabHover={preloadTab}>
 			{#snippet tab(t)}
 				{t.label}
 				{#if t.key === 'modules' && modulePrompts.length > 0}
@@ -565,29 +694,77 @@
 		{/if}
 		{#if fillTab}
 			<div class="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col p-4 sm:p-6 2xl:max-w-7xl">
-				{#if activeTab === 'console'}
-					<ServerConsole {server} active={true} />
-				{:else if activeTab === 'files'}
-					<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-						<div class="flex min-h-[calc(100%-4rem)] flex-1 shrink-0 flex-col">
-							<ServerFiles {server} active={true} />
-						</div>
-						<ServerBackups {server} active={true} />
+				{#if tabLoadError}
+					<div
+						class="flex h-64 flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+					>
+						<p>{tabLoadError}</p>
+						<Button size="sm" variant="outline" onclick={() => loadActiveTabChunk(activeTab)}>
+							Retry
+						</Button>
 					</div>
+				{:else if activeTab === 'console'}
+					{#if ConsoleTab}
+						<ConsoleTab {server} active={true} />
+					{:else}
+						<div class="flex h-64 items-center justify-center">
+							<Loader2 class="size-6 animate-spin text-muted-foreground" />
+						</div>
+					{/if}
+				{:else if activeTab === 'files'}
+					{#if FilesTab && BackupsTab}
+						<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+							<div class="flex min-h-[calc(100%-4rem)] flex-1 shrink-0 flex-col">
+								<FilesTab {server} active={true} />
+							</div>
+							<BackupsTab {server} active={true} />
+						</div>
+					{:else}
+						<div class="flex h-64 items-center justify-center">
+							<Loader2 class="size-6 animate-spin text-muted-foreground" />
+						</div>
+					{/if}
 				{:else if activeTab === 'mods'}
-					{#key `${server.id}:${server.modLoader}`}
-						<ServerMods {server} {modsDirectory} />
-					{/key}
+					{#if ModsTab}
+						{#key `${server.id}:${server.modLoader}`}
+							<ModsTab {server} {modsDirectory} />
+						{/key}
+					{:else}
+						<div class="flex h-64 items-center justify-center">
+							<Loader2 class="size-6 animate-spin text-muted-foreground" />
+						</div>
+					{/if}
 				{:else if activeTab === 'properties'}
-					<ServerProperties {server} onUpdate={loadServer} />
+					{#if PropertiesTab}
+						<PropertiesTab {server} onUpdate={loadServer} />
+					{:else}
+						<div class="flex h-64 items-center justify-center">
+							<Loader2 class="size-6 animate-spin text-muted-foreground" />
+						</div>
+					{/if}
 				{:else if activeTab === 'settings'}
-					<ServerSettings {server} onUpdate={loadServer} />
+					{#if SettingsTab}
+						<SettingsTab {server} onUpdate={loadServer} />
+					{:else}
+						<div class="flex h-64 items-center justify-center">
+							<Loader2 class="size-6 animate-spin text-muted-foreground" />
+						</div>
+					{/if}
 				{/if}
 			</div>
 		{:else}
 			<div bind:this={tabPane} class="min-h-0 flex-1 overflow-y-auto">
 				<div class="mx-auto w-full max-w-6xl p-4 sm:p-6 2xl:max-w-7xl">
-					{#if activeTab === 'overview'}
+					{#if tabLoadError}
+						<div
+							class="flex h-64 flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+						>
+							<p>{tabLoadError}</p>
+							<Button size="sm" variant="outline" onclick={() => loadActiveTabChunk(activeTab)}>
+								Retry
+							</Button>
+						</div>
+					{:else if activeTab === 'overview'}
 						<div class="space-y-4">
 							<div class="grid gap-4 lg:grid-cols-3">
 								<StatusPanel {server} {now} />
@@ -597,17 +774,35 @@
 							<ServerMetricsCharts {server} />
 						</div>
 					{:else if activeTab === 'modules'}
-						<ServerModules
-							{server}
-							active={true}
-							prompts={modulePrompts}
-							onPromptAnswered={loadModulePrompts}
-							onModuleCount={(count) => (hasModules = count > 0)}
-						/>
+						{#if ModulesTab}
+							<ModulesTab
+								{server}
+								active={true}
+								prompts={modulePrompts}
+								onPromptAnswered={loadModulePrompts}
+								onModuleCount={(count) => (hasModules = count > 0)}
+							/>
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{:else if activeTab === 'tasks'}
-						<ServerTasks {server} active={true} />
+						{#if TasksTab}
+							<TasksTab {server} active={true} />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{:else if activeTab === 'network'}
-						<ServerRouting {server} active={true} />
+						{#if RoutingTab}
+							<RoutingTab {server} active={true} />
+						{:else}
+							<div class="flex h-64 items-center justify-center">
+								<Loader2 class="size-6 animate-spin text-muted-foreground" />
+							</div>
+						{/if}
 					{/if}
 				</div>
 			</div>

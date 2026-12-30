@@ -14,6 +14,7 @@
 		tabs,
 		value = $bindable(),
 		onValueChange,
+		onTabHover,
 		stackRail = false,
 		header,
 		rail,
@@ -23,6 +24,7 @@
 		tabs: readonly TabDef[];
 		value: string;
 		onValueChange?: (value: string) => void;
+		onTabHover?: (key: string) => void;
 		stackRail?: boolean;
 		header?: Snippet;
 		rail?: Snippet;
@@ -57,7 +59,12 @@
 						<div class="overflow-x-auto" bind:this={tabStrip} onclick={centerTab}>
 							<TabsList class="h-auto w-max justify-start gap-1 bg-transparent p-0">
 								{#each tabs as t (t.key)}
-									<TabsTrigger value={t.key} class="{UNDERLINE_TAB} {t.class ?? ''}">
+									<TabsTrigger
+										value={t.key}
+										class="{UNDERLINE_TAB} {t.class ?? ''}"
+										onmouseenter={() => onTabHover?.(t.key)}
+										onfocus={() => onTabHover?.(t.key)}
+									>
 										{#if tab}
 											{@render tab(t)}
 										{:else}

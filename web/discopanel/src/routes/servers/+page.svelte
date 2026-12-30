@@ -25,6 +25,7 @@
 	import { createSparklines } from '$lib/hooks/sparklines.svelte';
 	import { routedAddresses } from '$lib/hostname';
 	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
+	import { proxyStatusCache } from '$lib/cache/panel-data';
 	import { serversStore, sortServersByActivity, claimFullStats } from '$lib/stores/servers';
 	import {
 		tpsTone,
@@ -85,12 +86,12 @@
 	let deleteTarget = $state<Server | null>(null);
 	let deleteOpen = $state(false);
 	let now = $state(new Date());
-	let lobbyWaiting = $state<Record<string, number>>({});
+	let lobbyWaiting = $state<Record<string, number>>(proxyStatusCache.peek()?.lobbyWaiting ?? {});
 
 	// Poll queued player counts for starting servers
-	async function pollLobbyWaiting() {
+	async function pollLobbyWaiting(force = false) {
 		try {
-			const status = await rpcClient.proxy.getProxyStatus({}, silentCallOptions);
+			const status = await proxyStatusCache.load(force);
 			lobbyWaiting = status.lobbyWaiting;
 		} catch {
 			// Ignore transient proxy polling errors
@@ -104,9 +105,9 @@
 			.catch(() => {})
 			.finally(() => (initialLoading = false));
 		const clock = setInterval(() => (now = new Date()), 30000);
-		pollLobbyWaiting();
+		void pollLobbyWaiting(false);
 		const onLobbyPoll = () => {
-			if (!document.hidden) void pollLobbyWaiting();
+			if (!document.hidden) void pollLobbyWaiting(true);
 		};
 		const lobbyPoll = setInterval(onLobbyPoll, 10000);
 		document.addEventListener('visibilitychange', onLobbyPoll);

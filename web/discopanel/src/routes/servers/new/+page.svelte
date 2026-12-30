@@ -11,6 +11,13 @@
 	import { Badge } from '$lib/components/ui/badge';
 	import { CardStack, PageHeader, SectionCard, ServerAvatar } from '$lib/components/app';
 	import { rpcClient, rpcErrorMessage } from '$lib/api/rpc-client';
+	import {
+		dockerImagesCache,
+		hostMemoryCache,
+		minecraftVersionsCache,
+		proxyListenersCache,
+		proxyStatusCache
+	} from '$lib/cache/panel-data';
 	import { notify } from '$lib/stores/activity.svelte';
 	import {
 		Camera,
@@ -138,12 +145,12 @@
 			// Load optional data independently to tolerate partial permission errors
 			const [versionsData, loadersData, imagesData, proxyStatus, listeners, hostMemory] =
 				await Promise.allSettled([
-					rpcClient.minecraft.getMinecraftVersions({}),
+					minecraftVersionsCache.load(),
 					loadModLoaders(),
-					rpcClient.minecraft.getDockerImages({}),
-					rpcClient.proxy.getProxyStatus({}),
-					rpcClient.proxy.getProxyListeners({}),
-					rpcClient.server.getHostMemory({})
+					dockerImagesCache.load(),
+					proxyStatusCache.load(),
+					proxyListenersCache.load(),
+					hostMemoryCache.load()
 				]);
 
 			if (versionsData.status === 'fulfilled') {

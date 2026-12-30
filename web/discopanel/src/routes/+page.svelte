@@ -13,7 +13,7 @@
 	} from '$lib/components/app';
 	import MetricsSparkline from '$lib/components/metrics-sparkline.svelte';
 	import { createSparklines } from '$lib/hooks/sparklines.svelte';
-	import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
+	import { hostMemoryCache, proxyStatusCache } from '$lib/cache/panel-data';
 	import { serverAddresses } from '$lib/hostname';
 	import { serversStore, sortServersByActivity, claimFullStats } from '$lib/stores/servers';
 	import { currentUser, canAccessSettings } from '$lib/stores/auth';
@@ -60,8 +60,8 @@
 	let initialLoading = $state(true);
 	let actioningId = $state('');
 	let now = $state(new Date());
-	let hostTotalMb = $state(0);
-	let proxyStatus = $state<GetProxyStatusResponse | null>(null);
+	let hostTotalMb = $state(Number(hostMemoryCache.peek()?.totalMb ?? 0));
+	let proxyStatus = $state<GetProxyStatusResponse | null>(proxyStatusCache.peek() ?? null);
 
 	onMount(() => {
 		const release = claimFullStats();
@@ -69,12 +69,12 @@
 			.fetchInitialServers(servers.length > 0)
 			.catch(() => {})
 			.finally(() => (initialLoading = false));
-		rpcClient.server
-			.getHostMemory({})
+		hostMemoryCache
+			.load()
 			.then((r) => (hostTotalMb = Number(r.totalMb)))
 			.catch(() => {});
-		rpcClient.proxy
-			.getProxyStatus({}, silentCallOptions)
+		proxyStatusCache
+			.load()
 			.then((r) => (proxyStatus = r))
 			.catch(() => {});
 		const clock = setInterval(() => (now = new Date()), 30000);

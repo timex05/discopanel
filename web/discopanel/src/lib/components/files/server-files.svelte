@@ -13,7 +13,7 @@
 	import { ExtractionState } from '$lib/proto/discopanel/v1/file_pb';
 	import { formatBytes } from '$lib/utils';
 	import { uploadFile, cancelUpload, type UploadProgress } from '$lib/utils/chunked-upload';
-	import FileEditorDialog from './file-editor-dialog.svelte';
+	import { createLazyComponent } from '$lib/cache/resource-cache';
 	import FileToolbar from './file-toolbar.svelte';
 	import FileBulkActions from './file-bulk-actions.svelte';
 	import FileTree from './file-tree.svelte';
@@ -747,6 +747,26 @@
 		if (uploadAbortController) uploadAbortController.abort();
 		if (uploadProgress?.sessionId) cancelUpload(uploadProgress.sessionId).catch(() => {});
 	}
+	const lazyEditorDialog = createLazyComponent(() => import('./file-editor-dialog.svelte'));
+	let editorChunkTick = $state(0);
+	const EditorDialog = $derived.by(() => {
+		void editorChunkTick;
+		return lazyEditorDialog.get();
+	});
+
+	$effect(() => {
+		if (!showEditor || lazyEditorDialog.get()) return;
+		lazyEditorDialog
+			.load()
+			.then(() => {
+				editorChunkTick++;
+			})
+			.catch(() => {
+				notify.error('Failed to load file editor');
+				showEditor = false;
+				editingFile = null;
+			});
+	});
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card">
@@ -891,18 +911,20 @@
 	onDelete={ctxDelete}
 />
 
-<FileEditorDialog
-	serverId={server.id}
-	file={editingFile}
-	open={showEditor}
-	onClose={() => {
-		showEditor = false;
-		editingFile = null;
-	}}
-	onSave={async () => {
-		await tree.load();
-	}}
-/>
+{#if EditorDialog}
+	<EditorDialog
+		serverId={server.id}
+		file={editingFile}
+		open={showEditor}
+		onClose={() => {
+			showEditor = false;
+			editingFile = null;
+		}}
+		onSave={async () => {
+			await tree.load();
+		}}
+	/>
+{/if}
 
 <FileNameDialog
 	bind:open={showNewFileDialog}

@@ -35,6 +35,7 @@
 	} from '$lib/proto/discopanel/v1/modpack_pb';
 	import { SearchModpacksRequestSchema } from '$lib/proto/discopanel/v1/modpack_pb';
 	import { rpcClient } from '$lib/api/rpc-client';
+	import { minecraftVersionsCache } from '$lib/cache/panel-data';
 	import { loadModLoaders } from '$lib/stores/loaders';
 	import { debounce } from '$lib/utils/debounce';
 	import { uploadFile, cancelUpload, type UploadProgress } from '$lib/utils/chunked-upload';
@@ -68,7 +69,9 @@
 	let deleteTarget = $state<IndexedModpack | null>(null);
 	let deleteOpen = $state(false);
 
-	let gameVersions = $state<string[]>([]);
+	let gameVersions = $state<string[]>(
+		minecraftVersionsCache.peek()?.versions.map((v) => v.id) ?? []
+	);
 	let modLoaders = $state<Array<{ value: string; label: string }>>([
 		{ value: '', label: 'All loaders' }
 	]);
@@ -120,7 +123,7 @@
 
 	async function loadMinecraftVersions() {
 		try {
-			const response = await rpcClient.minecraft.getMinecraftVersions({});
+			const response = await minecraftVersionsCache.load();
 			gameVersions = response.versions.map((v) => v.id);
 		} catch (error) {
 			console.error('Failed to load Minecraft versions:', error);

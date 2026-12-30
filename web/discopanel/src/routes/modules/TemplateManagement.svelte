@@ -5,6 +5,7 @@
 	import { EmptyState, ConfirmDialog } from '$lib/components/app';
 	import DynamicIcon from '$lib/components/ui/DynamicIcon.svelte';
 	import { rpcClient } from '$lib/api/rpc-client';
+	import { moduleTemplatesCache } from '$lib/cache/panel-data';
 	import { notify } from '$lib/stores/activity.svelte';
 	import type { ModuleTemplate } from '$lib/proto/discopanel/v1/storage_pb';
 	import { ModuleTemplateType } from '$lib/proto/discopanel/v1/storage_pb';
@@ -23,8 +24,9 @@
 		categories?: string[];
 	} = $props();
 
-	let templates = $state<ModuleTemplate[]>([]);
-	let loading = $state(true);
+	const initialTemplates = moduleTemplatesCache.peek()?.templates ?? [];
+	let templates = $state<ModuleTemplate[]>(initialTemplates);
+	let loading = $state(initialTemplates.length === 0);
 
 	let editDialogOpen = $state(false);
 	let selectedTemplate = $state<ModuleTemplate | null>(null);
@@ -38,8 +40,8 @@
 
 	async function loadTemplates(silent = false) {
 		try {
-			if (!silent) loading = true;
-			const response = await rpcClient.module.listModuleTemplates({});
+			if (!silent && templates.length === 0) loading = true;
+			const response = await moduleTemplatesCache.load(silent);
 			templates = response.templates;
 		} catch {
 			if (!silent) notify.error('Failed to load module templates');
