@@ -1,6 +1,7 @@
 package minecraft
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
 	"os"
@@ -32,31 +33,40 @@ type faviconEntry struct {
 	modTime time.Time
 	size    int64
 	dataURI string
+	version string
 }
 
 // Returns cached data URI for server-icon.png
 func (c *FaviconCache) Get(key, dataPath string) string {
+	uri, _ := c.GetVersioned(key, dataPath)
+	return uri
+}
+
+// GetVersioned returns the data URI and a content identifier computed on cache misses.
+func (c *FaviconCache) GetVersioned(key, dataPath string) (string, string) {
 	if dataPath == "" {
-		return ""
+		return "", ""
 	}
 	iconPath := filepath.Join(dataPath, "server-icon.png")
 	info, err := os.Stat(iconPath)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if e, ok := c.entries[key]; ok && e.modTime.Equal(info.ModTime()) && e.size == info.Size() {
-		return e.dataURI
+		return e.dataURI, e.version
 	}
 	data, err := os.ReadFile(iconPath)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	uri := "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 	if c.entries == nil {
 		c.entries = make(map[string]faviconEntry)
 	}
-	c.entries[key] = faviconEntry{modTime: info.ModTime(), size: info.Size(), dataURI: uri}
-	return uri
+	hash := sha256.Sum256(data)
+	version := base64.RawURLEncoding.EncodeToString(hash[:16])
+	c.entries[key] = faviconEntry{modTime: info.ModTime(), size: info.Size(), dataURI: uri, version: version}
+	return uri, version
 }

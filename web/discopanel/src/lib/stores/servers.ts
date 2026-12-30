@@ -2,6 +2,7 @@ import { writable, derived } from 'svelte/store';
 import type { Server } from '$lib/proto/discopanel/v1/storage_pb';
 import { ServerStatus } from '$lib/proto/discopanel/v1/storage_pb';
 import { rpcClient, silentCallOptions } from '$lib/api/rpc-client';
+import { authStore } from '$lib/stores/auth';
 import { create } from '@bufbuild/protobuf';
 import { ListServersRequestSchema } from '$lib/proto/discopanel/v1/server_pb';
 
@@ -25,18 +26,50 @@ function createServersStore() {
 	// Drop out-of-order responses from older fetches
 	let fetchSeq = 0;
 	let appliedSeq = 0;
+	let initial: { token: string | null; pending: Promise<Server[]> } | undefined;
+	let icons:
+		| { token: string | null; versions: Record<string, string>; data: Map<string, string> }
+		| undefined;
 
 	return {
 		subscribe,
 		set,
+		// Only mount requests can share work. A mutation must always force a new read.
+		fetchInitialServers(skipLoading = false) {
+			const token = authStore.getToken();
+			if (initial?.token === token) return initial.pending;
+			const pending = this.fetchServers(skipLoading, true).finally(() => {
+				if (initial?.pending === pending) initial = undefined;
+			});
+			initial = { token, pending };
+			return pending;
+		},
 		fetchServers: async (skipLoading = false, fullStats?: boolean) => {
 			const seq = ++fetchSeq;
 			try {
 				const wantFull = fullStats ?? fullStatsClaims > 0;
-				const request = create(ListServersRequestSchema, { fullStats: wantFull });
+				const token = authStore.getToken();
+				const cached = icons?.token === token ? icons : undefined;
+				const request = create(ListServersRequestSchema, {
+					fullStats: wantFull,
+					cacheFavicons: true,
+					knownFavicons: cached?.versions
+				});
 				const callOptions = skipLoading ? silentCallOptions : undefined;
 				const response = await rpcClient.server.listServers(request, callOptions);
+				if (token !== authStore.getToken()) return [];
+				const versions = response.faviconVersions;
+				const data = new Map<string, string>();
+				for (const server of response.servers) {
+					const version = versions[server.id];
+					if (!version) continue;
+					if (!server.favicon && cached?.versions[server.id] === version) {
+						server.favicon = cached.data.get(server.id) ?? '';
+					}
+					if (server.favicon) data.set(server.id, server.favicon);
+				}
 				if (seq > appliedSeq) {
+					icons = { token, versions, data };
 					appliedSeq = seq;
 					set(response.servers);
 				}

@@ -205,12 +205,15 @@
 		stopPolling();
 		if (key === null) return;
 		// Fetch full stats once to populate sidebar statuses
-		serversStore.fetchServers(false, true).catch((err) => {
+		serversStore.fetchInitialServers().catch((err) => {
 			console.error('Failed to fetch initial servers:', err);
 		});
-		statusPollingInterval = setInterval(() => {
-			serversStore.fetchServers(true);
-		}, 10000);
+		const poll = () => {
+			if (!document.hidden) serversStore.fetchServers(true).catch(() => {});
+		};
+		statusPollingInterval = setInterval(poll, 10000);
+		document.addEventListener('visibilitychange', poll);
+		return () => document.removeEventListener('visibilitychange', poll);
 	});
 
 	$effect(() => {

@@ -96,12 +96,14 @@
 	onMount(() => {
 		const release = claimFullStats();
 		serversStore
-			.fetchServers(servers.length > 0, true)
+			.fetchInitialServers(servers.length > 0)
 			.catch(() => {})
 			.finally(() => (initialLoading = false));
 		const clock = setInterval(() => (now = new Date()), 30000);
 		pollLobbyWaiting();
-		const lobbyPoll = setInterval(pollLobbyWaiting, 10000);
+		const lobbyPoll = setInterval(() => {
+			if (!document.hidden) void pollLobbyWaiting();
+		}, 10000);
 		return () => {
 			release();
 			clearInterval(clock);

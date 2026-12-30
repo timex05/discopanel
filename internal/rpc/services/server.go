@@ -246,6 +246,22 @@ func (s *ServerService) serverFavicon(server *v1.Server) string {
 	return s.favicons.Get(server.Id, server.DataPath)
 }
 
+// A matching version lets the caller keep its copy of the icon.
+func (s *ServerService) listFavicon(server *v1.Server, req *v1.ListServersRequest, res *v1.ListServersResponse) {
+	uri, version := s.favicons.GetVersioned(server.Id, server.DataPath)
+	server.Favicon = uri
+	if !req.CacheFavicons || version == "" {
+		return
+	}
+	if res.FaviconVersions == nil {
+		res.FaviconVersions = make(map[string]string)
+	}
+	res.FaviconVersions[server.Id] = version
+	if req.KnownFavicons[server.Id] == version {
+		server.Favicon = ""
+	}
+}
+
 // Copies cached collector metrics onto server response fields
 func (s *ServerService) applyMetrics(server *v1.Server) {
 	if s.metricsCollector == nil {
@@ -300,9 +316,9 @@ func (s *ServerService) ListServers(ctx context.Context, req *connect.Request[v1
 		s.log.Error("Failed to hydrate proxy ports: %v", err)
 	}
 
+	res := &v1.ListServersResponse{}
 	for _, server := range servers {
-		// Load cached favicon even for lightweight polling calls
-		server.Favicon = s.serverFavicon(server)
+		s.listFavicon(server, req.Msg, res)
 
 		// Skip live Docker status and metrics unless FullStats requested
 		if server.ContainerId != "" && req.Msg.FullStats {
@@ -321,9 +337,8 @@ func (s *ServerService) ListServers(ctx context.Context, req *connect.Request[v1
 		protoServers[i] = server.Redact()
 	}
 
-	return connect.NewResponse(&v1.ListServersResponse{
-		Servers: protoServers,
-	}), nil
+	res.Servers = protoServers
+	return connect.NewResponse(res), nil
 }
 
 // Filters servers to those the caller can read

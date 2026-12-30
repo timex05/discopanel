@@ -64,7 +64,7 @@
 	onMount(() => {
 		const release = claimFullStats();
 		serversStore
-			.fetchServers(servers.length > 0, true)
+			.fetchInitialServers(servers.length > 0)
 			.catch(() => {})
 			.finally(() => (initialLoading = false));
 		rpcClient.server

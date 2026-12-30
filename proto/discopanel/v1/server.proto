@@ -220,11 +220,16 @@ service ServerService {
 // Server list options
 message ListServersRequest {
   bool full_stats = 1; // Refresh live status and stats per server
+  // Return icon versions and omit icons matching these cached versions
+  bool cache_favicons = 2;
+  map<string, string> known_favicons = 3;
 }
 
 // All server instances
 message ListServersResponse {
   repeated Server servers = 1;
+  // Versions for servers with an icon, keyed by server ID
+  map<string, string> favicon_versions = 2;
 }
 
 // Server ID lookup
