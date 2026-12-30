@@ -21,7 +21,6 @@ import (
 )
 
 type ServerMetrics struct {
-	statusGen       uint64
 	containerStatus containerStatusSample
 
 	ServerID      string
@@ -233,8 +232,9 @@ type Collector struct {
 	bus    *events.Bus
 	rec    *Recorder
 
-	metrics map[string]*ServerMetrics
-	mu      sync.RWMutex
+	metrics   map[string]*ServerMetrics
+	statusGen uint64
+	mu        sync.RWMutex
 
 	// Tracks prior health state for lifecycle events
 	lifecycle   map[string]lifecycleState
@@ -436,6 +436,19 @@ func (c *Collector) collectDockerStats() {
 	}
 	c.setServerContainers(servers)
 
+	// Drop metrics for deleted servers.
+	live := make(map[string]struct{}, len(servers))
+	for _, server := range servers {
+		live[server.Id] = struct{}{}
+	}
+	c.mu.Lock()
+	for id := range c.metrics {
+		if _, ok := live[id]; !ok {
+			delete(c.metrics, id)
+		}
+	}
+	c.mu.Unlock()
+
 	var traffic map[string]*v1.ProxyRoute
 	if c.proxyTraffic != nil {
 		traffic = c.proxyTraffic()
@@ -446,7 +459,7 @@ func (c *Collector) collectDockerStats() {
 			continue
 		}
 
-		gen := c.containerStatusGen(server.Id)
+		gen := c.containerStatusGen()
 		// A slow inspection must not extend status freshness.
 		checkedAt := time.Now()
 		status, err := c.docker.GetContainerStatus(ctx, server.ContainerId)
@@ -644,7 +657,11 @@ func (c *Collector) updateMetrics(serverID string, update func(*ServerMetrics)) 
 
 // Removes metrics for a server on delete
 func (c *Collector) RemoveMetrics(serverID string) {
+	if c == nil || serverID == "" {
+		return
+	}
 	c.mu.Lock()
+	c.statusGen++
 	delete(c.metrics, serverID)
 	c.mu.Unlock()
 	c.clearLifecycle(serverID)
@@ -657,14 +674,15 @@ func (c *Collector) recordHealth(containerID string, startedAt time.Time, ok boo
 
 	h := c.health[containerID]
 	// Reset health history when container start time changes
-	if h == nil || !h.startedAt.Equal(startedAt) {
+	reset := h == nil || !h.startedAt.Equal(startedAt)
+	if reset {
 		h = &containerHealth{startedAt: startedAt}
 		c.health[containerID] = h
 	}
 	threshold := c.collectorConfig.HealthFailThreshold
 	if !ok {
 		h.consecutiveFails++
-		return h.consecutiveFails >= threshold
+		return reset || h.consecutiveFails >= threshold
 	}
 	changed := !h.everHealthy || h.consecutiveFails >= threshold
 	h.everHealthy = true

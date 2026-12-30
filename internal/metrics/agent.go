@@ -16,7 +16,7 @@ func (c *Collector) SetAgentConnected(serverID string, connected bool) {
 			m.AgentReady = false
 			m.PSIAvailable = false
 			m.GCLogWindowAt = time.Time{}
-			m.statusGen++
+			c.statusGen++
 			m.containerStatus = containerStatusSample{}
 		}
 		m.LastUpdated = time.Now()
@@ -82,6 +82,8 @@ func (c *Collector) ApplyAgentExit(serverID string, exit *agentv1.Exited) bool {
 		m.LastExitedAt = exitedAt
 		m.LastExitExcerpt = exit.GetCrashReportExcerpt()
 		m.LastExitFatal = exit.GetFatalError()
+		c.statusGen++
+		m.containerStatus = containerStatusSample{}
 	})
 	return fresh
 }

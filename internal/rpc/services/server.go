@@ -948,10 +948,11 @@ func (s *ServerService) recreateAfterConfigChange(ctx context.Context, server *v
 	// Recreate running servers through the full lifecycle manager
 	if wasRunning {
 		s.metricsCollector.InvalidateContainerStatus(server.Id)
-	s.runLifecycleAsync(ctx, server, 2*time.Hour, "recreate", s.lifecycle.Recreate)
+		s.runLifecycleAsync(ctx, server, 2*time.Hour, "recreate", s.lifecycle.Recreate)
 		return
 	}
 
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 	if err := s.docker.RemoveContainer(ctx, server.ContainerId); err != nil {
 		s.log.Debug("Failed to remove container after update (may not exist): %v", err)
 	}
@@ -1040,6 +1041,7 @@ func (s *ServerService) DeleteServer(ctx context.Context, req *connect.Request[v
 	}
 
 	if server.ContainerId != "" {
+		s.metricsCollector.InvalidateContainerStatus(server.Id)
 		if _, err := s.docker.StopContainer(ctx, server.ContainerId, 30); err != nil {
 			s.log.Error("Failed to stop container: %v", err)
 		}
@@ -1052,6 +1054,7 @@ func (s *ServerService) DeleteServer(ctx context.Context, req *connect.Request[v
 		s.log.Error("Failed to delete server: %v", err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to delete server"))
 	}
+	s.metricsCollector.RemoveMetrics(server.Id)
 
 	if err := os.RemoveAll(server.DataPath); err != nil {
 		s.log.Error("Failed to delete server data: %v", err)

@@ -27,25 +27,27 @@ var _ discopanelv1connect.ProxyServiceHandler = (*ProxyService)(nil)
 
 // Manages proxy configuration, listeners, and server routing
 type ProxyService struct {
-	store         *storage.Store
-	docker        *docker.Client
-	proxyManager  *proxy.Manager
-	moduleManager *module.Manager
-	config        *config.Config
-	rec           *metrics.Recorder
-	log           *logger.Logger
+	store            *storage.Store
+	docker           *docker.Client
+	proxyManager     *proxy.Manager
+	moduleManager    *module.Manager
+	metricsCollector *metrics.Collector
+	config           *config.Config
+	rec              *metrics.Recorder
+	log              *logger.Logger
 }
 
 // Creates a new proxy service
-func NewProxyService(store *storage.Store, dockerClient *docker.Client, proxyManager *proxy.Manager, moduleManager *module.Manager, cfg *config.Config, rec *metrics.Recorder, log *logger.Logger) *ProxyService {
+func NewProxyService(store *storage.Store, dockerClient *docker.Client, proxyManager *proxy.Manager, moduleManager *module.Manager, metricsCollector *metrics.Collector, cfg *config.Config, rec *metrics.Recorder, log *logger.Logger) *ProxyService {
 	return &ProxyService{
-		store:         store,
-		docker:        dockerClient,
-		proxyManager:  proxyManager,
-		moduleManager: moduleManager,
-		config:        cfg,
-		rec:           rec,
-		log:           log,
+		store:            store,
+		docker:           dockerClient,
+		proxyManager:     proxyManager,
+		moduleManager:    moduleManager,
+		metricsCollector: metricsCollector,
+		config:           cfg,
+		rec:              rec,
+		log:              log,
 	}
 }
 
@@ -661,6 +663,7 @@ func (s *ProxyService) recreateForConvert(ctx context.Context, server *v1.Server
 		s.log.Error("Failed to get server config for %s: %v", server.Name, err)
 		return
 	}
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 	result, err := s.docker.RecreateContainer(ctx, server.ContainerId, server, serverConfig, nil)
 	if err != nil {
 		s.log.Error("Failed to recreate container for %s after convert: %v", server.Name, err)
@@ -682,6 +685,7 @@ func (s *ProxyService) recreateForConvert(ctx context.Context, server *v1.Server
 	if err := s.store.UpdateServerFields(ctx, server.Id, fields); err != nil {
 		s.log.Error("Failed to persist container for %s: %v", server.Name, err)
 	}
+	s.metricsCollector.InvalidateContainerStatus(server.Id)
 }
 
 // Gets proxy listeners
@@ -1301,6 +1305,7 @@ func (s *ProxyService) applyServerRouting(ctx context.Context, server *v1.Server
 	}
 
 	if recreate {
+		s.metricsCollector.InvalidateContainerStatus(server.Id)
 		result, err := s.docker.RecreateContainer(ctx, server.ContainerId, server, serverConfig, nil)
 		if err != nil {
 			s.log.Error("Failed to recreate container for proxy change: %v", err)
@@ -1328,6 +1333,7 @@ func (s *ProxyService) applyServerRouting(ctx context.Context, server *v1.Server
 			s.log.Error("Server %s swapped to container %q but persist failed: %v", server.Id, server.ContainerId, perr)
 			return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to update server"))
 		}
+		s.metricsCollector.InvalidateContainerStatus(server.Id)
 
 		s.log.Info("Container recreated for server %s (proxy: %v -> %v, listener: %s -> %s)",
 			server.Name, oldProxyHostnames, hostnames, oldProxyListenerID, listenerID)

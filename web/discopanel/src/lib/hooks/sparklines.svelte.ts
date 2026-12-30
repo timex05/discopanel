@@ -12,8 +12,9 @@ export function retainSparklines(
 	const next: Record<string, ServerSparkline> = {};
 	let kept = 0;
 	for (const id of activeIds) {
+		if (!Object.hasOwn(current, id) || Object.hasOwn(next, id)) continue;
 		const entry = current[id];
-		if (entry && !(id in next)) {
+		if (entry) {
 			next[id] = entry;
 			kept++;
 		}
@@ -28,7 +29,7 @@ export function mergeSparklineBatch(
 ): Record<string, ServerSparkline> {
 	const next = { ...current };
 	for (const id of batch) {
-		if (incoming[id]) {
+		if (Object.hasOwn(incoming, id) && incoming[id]) {
 			next[id] = incoming[id];
 		} else {
 			delete next[id];

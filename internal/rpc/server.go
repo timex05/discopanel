@@ -170,8 +170,9 @@ func (s *Server) setupHandler() {
 		discopanelv1connect.UserServiceName,
 		agentv1connect.AgentServiceName,
 	)
-	mux.Handle(grpcreflect.NewHandlerV1(reflector))
-	mux.Handle(grpcreflect.NewHandlerV1Alpha(reflector))
+	reflectOpts := s.compressionOptions()
+	mux.Handle(grpcreflect.NewHandlerV1(reflector, reflectOpts...))
+	mux.Handle(grpcreflect.NewHandlerV1Alpha(reflector, reflectOpts...))
 
 	mux.Handle("/ws", s.wsHub)
 
@@ -207,15 +208,9 @@ func (rejectRequestDecompressor) Read([]byte) (int, error) {
 func (rejectRequestDecompressor) Close() error          { return nil }
 func (rejectRequestDecompressor) Reset(io.Reader) error { return nil }
 
-// Builds shared Connect interceptors and request size limits
-func (s *Server) handlerOptions() []connect.HandlerOption {
-	interceptors := []connect.Interceptor{
-		s.loggingInterceptor(),
-		s.authInterceptor(),
-		s.redactInterceptor(),
-	}
+// Builds shared request size limits and response-only gzip negotiation
+func (s *Server) compressionOptions() []connect.HandlerOption {
 	return []connect.HandlerOption{
-		connect.WithInterceptors(interceptors...),
 		// Cap request body size before authentication runs
 		connect.WithReadMaxBytes(s.readMaxBytes()),
 		// Negotiate gzip for larger responses while rejecting compressed requests.
@@ -226,6 +221,18 @@ func (s *Server) handlerOptions() []connect.HandlerOption {
 		),
 		connect.WithCompressMinBytes(1024),
 	}
+}
+
+// Builds shared Connect interceptors and request size limits
+func (s *Server) handlerOptions() []connect.HandlerOption {
+	interceptors := []connect.Interceptor{
+		s.loggingInterceptor(),
+		s.authInterceptor(),
+		s.redactInterceptor(),
+	}
+	return append([]connect.HandlerOption{
+		connect.WithInterceptors(interceptors...),
+	}, s.compressionOptions()...)
 }
 
 // Max RPC body size allowing base64 overhead on uploads
@@ -245,7 +252,7 @@ func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOpti
 	minecraftService := services.NewMinecraftService(s.store, s.docker, s.log)
 	modService := services.NewModService(s.store, s.docker, s.config, s.uploadManager, s.prov, s.rec, s.log)
 	modpackService := services.NewModpackService(s.store, s.config, s.uploadManager, s.log)
-	proxyService := services.NewProxyService(s.store, s.docker, s.proxyManager, s.moduleManager, s.config, s.rec, s.log)
+	proxyService := services.NewProxyService(s.store, s.docker, s.proxyManager, s.moduleManager, s.metricsCollector, s.config, s.rec, s.log)
 	serverService := services.NewServerService(s.store, s.docker, s.sender, s.config, s.proxyManager, s.lifecycle, s.authManager, s.enforcer, s.logStreamer, s.metricsCollector, s.moduleManager, s.bus, s.uploadManager, s.completion, s.rec, s.log)
 	supportService := services.NewSupportService(s.store, s.docker, s.config, s.diagnostics, s.telemetry, s.downloadManager, s.log)
 	taskService := services.NewTaskService(s.store, s.scheduler, s.authManager, s.rec, s.log)

@@ -31,13 +31,17 @@ func (s *Store) ServerSparklines(ctx context.Context, ids []string, to time.Time
 
 	series := make(map[string]*v1.ServerSparkline, len(ids))
 	for _, sample := range samples {
+		diff := sample.Timestamp.AsTime().Sub(from)
+		if diff < 0 {
+			continue
+		}
 		line := series[sample.ServerId]
 		if line == nil {
 			line = &v1.ServerSparkline{}
 			series[sample.ServerId] = line
 		}
 		line.Points = append(line.Points, &v1.SparklinePoint{
-			OffsetMs: uint32(sample.Timestamp.AsTime().Sub(from).Milliseconds()),
+			OffsetMs: uint32(diff.Milliseconds()),
 			Tps:      sample.Tps,
 		})
 	}

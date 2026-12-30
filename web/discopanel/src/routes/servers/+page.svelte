@@ -373,11 +373,11 @@
 								</div>
 
 								{#if server.status === ServerStatus.RUNNING}
-									<div class="hidden w-24 xl:block">
+									<div class="hidden w-24 shrink-0 xl:block">
 										<MetricsSparkline points={sparkline(server.id)} />
 									</div>
 								{:else}
-									<div class="hidden w-24 xl:block"></div>
+									<div class="hidden w-24 shrink-0 xl:block"></div>
 								{/if}
 
 								<div

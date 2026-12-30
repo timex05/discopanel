@@ -16,29 +16,31 @@ type containerStatusSample struct {
 	checkedAt   time.Time
 }
 
-func (c *Collector) containerStatusGen(serverID string) uint64 {
+func (c *Collector) containerStatusGen() uint64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if m := c.metrics[serverID]; m != nil {
-		return m.statusGen
-	}
-	return 0
+	return c.statusGen
 }
 
 func (c *Collector) recordContainerStatus(server *v1.Server, status v1.ServerStatus, checkedAt time.Time, gen uint64) {
-	c.updateMetrics(server.Id, func(m *ServerMetrics) {
-		if m.statusGen != gen {
-			return
-		}
-		m.containerStatus = containerStatusSample{
-			containerID: server.ContainerId,
-			rowStatus:   server.Status,
-			rowUpdated:  server.UpdatedAt.AsTime(),
-			lastStarted: server.LastStarted.AsTime(),
-			status:      status,
-			checkedAt:   checkedAt,
-		}
-	})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.statusGen != gen {
+		return
+	}
+	m, exists := c.metrics[server.Id]
+	if !exists {
+		m = &ServerMetrics{ServerID: server.Id}
+		c.metrics[server.Id] = m
+	}
+	m.containerStatus = containerStatusSample{
+		containerID: server.ContainerId,
+		rowStatus:   server.Status,
+		rowUpdated:  server.UpdatedAt.AsTime(),
+		lastStarted: server.LastStarted.AsTime(),
+		status:      status,
+		checkedAt:   checkedAt,
+	}
 }
 
 // InvalidateContainerStatus drops cached Docker status and rejects any in-flight sample.
@@ -46,10 +48,12 @@ func (c *Collector) InvalidateContainerStatus(serverID string) {
 	if c == nil || serverID == "" {
 		return
 	}
-	c.updateMetrics(serverID, func(m *ServerMetrics) {
-		m.statusGen++
+	c.mu.Lock()
+	c.statusGen++
+	if m := c.metrics[serverID]; m != nil {
 		m.containerStatus = containerStatusSample{}
-	})
+	}
+	c.mu.Unlock()
 }
 
 // CachedContainerStatus returns a stable inspection for the same server revision.

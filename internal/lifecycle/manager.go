@@ -139,10 +139,10 @@ func (m *Manager) claim(serverID, kind string) error {
 
 // Frees a claimed transition slot
 func (m *Manager) release(serverID string) {
+	m.invalidateStatus(serverID)
 	m.startMu.Lock()
 	delete(m.transitions, serverID)
 	m.startMu.Unlock()
-	m.invalidateStatus(serverID)
 }
 
 // Runs transition exclusively for one server

@@ -85,3 +85,44 @@ func TestSparklinesIsPollingProcedure(t *testing.T) {
 		t.Fatal("GetServerSparklines should be in pollingProcedures")
 	}
 }
+
+func TestReflectionRejectsCompressedRequests(t *testing.T) {
+	s := testRig(t)
+	s.setupHandler()
+
+	var compressed bytes.Buffer
+	gw := gzip.NewWriter(&compressed)
+	_, err := gw.Write(bytes.Repeat([]byte("a"), 200*1024))
+	must(t, err)
+	must(t, gw.Close())
+
+	// gRPC envelope: compressed flag = 1, 4-byte big-endian payload length.
+	payload := compressed.Bytes()
+	var frame bytes.Buffer
+	frame.WriteByte(1)
+	frame.Write([]byte{
+		byte(len(payload) >> 24),
+		byte(len(payload) >> 16),
+		byte(len(payload) >> 8),
+		byte(len(payload)),
+	})
+	frame.Write(payload)
+
+	req := httptest.NewRequest("POST", "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo", &frame)
+	req.Proto = "HTTP/2.0"
+	req.ProtoMajor = 2
+	req.ProtoMinor = 0
+	req.Header.Set("Content-Type", "application/grpc")
+	req.Header.Set("Grpc-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+
+	// gRPC CodeUnimplemented is 12 (trailer or header).
+	status := w.Header().Get("Grpc-Status")
+	if status == "" {
+		status = w.Result().Trailer.Get("Grpc-Status")
+	}
+	if status != "12" {
+		t.Fatalf("reflection Grpc-Status = %q (HTTP %d), want 12 (unimplemented)", status, w.Code)
+	}
+}
