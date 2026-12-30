@@ -205,10 +205,8 @@ func (s *Server) handlerOptions() []connect.HandlerOption {
 		connect.WithInterceptors(interceptors...),
 		// Cap request body size before authentication runs
 		connect.WithReadMaxBytes(s.readMaxBytes()),
-		// Enable gRPC, gRPC-Web, and Connect protocols
-		connect.WithHandlerOptions(
-			connect.WithCompression("gzip", nil, nil),
-		),
+		// Use Connect's negotiated gzip for larger responses.
+		connect.WithCompressMinBytes(1024),
 	}
 }
 

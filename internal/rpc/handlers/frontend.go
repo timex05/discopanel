@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -41,6 +42,15 @@ func serveFile(w http.ResponseWriter, r *http.Request, files http.FileSystem, na
 		return false
 	}
 	w.Header().Set("Cache-Control", cachePolicy(name))
+	w.Header().Add("Vary", "Accept-Encoding")
+	// Serve the build's compressed bytes under the original filename and MIME type.
+	if encoding, suffix := preferredEncoding(r.Header.Values("Accept-Encoding")); suffix != "" {
+		if compressed, err := files.Open(name + suffix); err == nil {
+			defer compressed.Close()
+			w.Header().Set("Content-Encoding", encoding)
+			f = compressed
+		}
+	}
 	http.ServeContent(w, r, name, stat.ModTime(), f)
 	return true
 }
@@ -50,4 +60,39 @@ func cachePolicy(name string) string {
 		return "public, max-age=31536000, immutable"
 	}
 	return "no-cache"
+}
+
+// Prefer Brotli when the client gives both formats equal weight.
+func preferredEncoding(headers []string) (string, string) {
+	weights := map[string]float64{}
+	for _, header := range headers {
+		for entry := range strings.SplitSeq(header, ",") {
+			name, params, err := mime.ParseMediaType(entry)
+			if err != nil {
+				continue
+			}
+			weight := 1.0
+			if q, ok := params["q"]; ok {
+				weight, err = strconv.ParseFloat(q, 64)
+				if err != nil || !(weight >= 0 && weight <= 1) {
+					continue
+				}
+			}
+			weights[name] = weight
+		}
+	}
+	quality := func(name string) float64 {
+		if q, ok := weights[name]; ok {
+			return q
+		}
+		return weights["*"]
+	}
+	br, gzip := quality("br"), quality("gzip")
+	if br > 0 && br >= gzip && br >= weights["identity"] {
+		return "br", ".br"
+	}
+	if gzip > 0 && gzip >= weights["identity"] {
+		return "gzip", ".gz"
+	}
+	return "", ""
 }
