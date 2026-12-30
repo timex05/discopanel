@@ -369,3 +369,34 @@ func TestFindWorldDirsGuardsRootAndLinks(t *testing.T) {
 		t.Fatalf("FindWorldDirs = %v, want only overworld", dirs)
 	}
 }
+
+func TestCalculateServerSizes(t *testing.T) {
+	data := t.TempDir()
+	mustWrite(t, filepath.Join(data, "server.jar"), "jar")
+	check := func(total, world int64) {
+		t.Helper()
+		gotTotal, gotWorld, err := CalculateServerSizes(data)
+		if err != nil || gotTotal != total || gotWorld != world {
+			t.Fatalf("CalculateServerSizes() = (%d, %d, %v), want (%d, %d, nil)", gotTotal, gotWorld, err, total, world)
+		}
+	}
+	check(3, 0)
+
+	const properties = "level-name=saves/main\n"
+	mustWrite(t, filepath.Join(data, "server.properties"), properties)
+	mustWrite(t, filepath.Join(data, "saves", "main", "level.dat"), "level")
+	mustWrite(t, filepath.Join(data, "saves", "main", "region", "r.mca"), "region")
+	mustWrite(t, filepath.Join(data, "saves", "main_nether", "file"), "nether")
+	mustWrite(t, filepath.Join(data, "saves", "main_the_end", "file"), "end")
+	mustWrite(t, filepath.Join(data, "saves", "main_old", "file"), "backup")
+	const total = int64(len(properties + "jar" + "level" + "region" + "nether" + "end" + "backup"))
+	check(total, 20)
+
+	outside := t.TempDir()
+	mustWrite(t, filepath.Join(outside, "file"), "outside")
+	mustSymlink(t, outside, filepath.Join(data, "saves", "main", "link"))
+	mustSymlink(t, "saves", filepath.Join(data, "alias"))
+	check(total, 20)
+	mustWrite(t, filepath.Join(data, "server.properties"), "level-name=alias/main\n")
+	check(total, 20)
+}

@@ -585,8 +585,29 @@ func FindWorldDirs(dataDir string) ([]string, error) {
 	return dirs, nil
 }
 
+// CalculateServerSizes counts each world once and includes it in the server total.
+func CalculateServerSizes(dataDir string) (total, world int64, err error) {
+	// Missing or invalid worlds contribute only to the overall disk usage.
+	dirs, _ := FindWorldDirs(dataDir)
+	sizes := make(map[string]int64, len(dirs))
+	for _, dir := range dirs {
+		size, err := CalculateDirSize(dir)
+		if err != nil {
+			continue
+		}
+		sizes[dir] = size
+		world += size
+	}
+	total, err = dirSize(dataDir, sizes)
+	return total, world, err
+}
+
 // Returns total size of regular files under dirPath
 func CalculateDirSize(dirPath string) (int64, error) {
+	return dirSize(dirPath, nil)
+}
+
+func dirSize(dirPath string, known map[string]int64) (int64, error) {
 	var totalSize int64
 
 	err := filepath.WalkDir(dirPath, func(path string, d fs.DirEntry, err error) error {
@@ -595,7 +616,14 @@ func CalculateDirSize(dirPath string) (int64, error) {
 			return nil
 		}
 
-		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
+		if d.IsDir() {
+			if size, ok := known[path]; ok {
+				totalSize += size
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 

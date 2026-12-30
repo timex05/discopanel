@@ -581,21 +581,9 @@ func (c *Collector) sampleDiskUsage(serverID, dataPath string) {
 		diskTotal, diskUsed = 0, 0
 	}
 
-	totalSize, err := files.CalculateDirSize(dataPath)
+	totalSize, totalWorldSize, err := files.CalculateServerSizes(dataPath)
 	if err != nil {
 		return
-	}
-
-	// Treat missing world directory as zero world size
-	var totalWorldSize int64
-	if worldPaths, err := files.FindWorldDirs(dataPath); err == nil {
-		for _, worldPath := range worldPaths {
-			size, err := files.CalculateDirSize(worldPath)
-			if err != nil {
-				continue
-			}
-			totalWorldSize += size
-		}
 	}
 
 	c.updateMetrics(serverID, func(m *ServerMetrics) {
