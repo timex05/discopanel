@@ -1,0 +1,101 @@
+package services
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/discohaus/discopanel/internal/auth"
+	storage "github.com/discohaus/discopanel/internal/db"
+	"github.com/discohaus/discopanel/internal/docker"
+	"github.com/discohaus/discopanel/internal/metrics"
+	"github.com/discohaus/discopanel/internal/rbac"
+	"github.com/discohaus/discopanel/pkg/config"
+	"github.com/discohaus/discopanel/pkg/logger"
+	v1 "github.com/discohaus/discopanel/pkg/proto/discopanel/v1"
+)
+
+func TestListServersReusesCollectorStatus(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Database.Path = filepath.Join(t.TempDir(), "status.db")
+	cfg.Database.AutoMigrate = true
+	store, err := storage.NewSQLiteStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	enforcer, err := rbac.NewEnforcer(store.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := enforcer.SeedDefaultPolicies(false); err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.WithUser(t.Context(), &v1.User{Roles: []string{"admin"}})
+	server := &v1.Server{Id: "srv", ContainerId: "container", Status: v1.ServerStatus_SERVER_STATUS_STARTING}
+	if err := store.CreateServer(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+
+	var inspections atomic.Int32
+	var paused atomic.Bool
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/container/json"):
+			inspections.Add(1)
+			status := "running"
+			if paused.Load() {
+				status = "paused"
+			}
+			fmt.Fprintf(w, `{"State":{"Status":%q}}`, status)
+		case strings.HasSuffix(r.URL.Path, "/containers/container/stats"):
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		default:
+			t.Errorf("unexpected Docker request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	log := logger.New()
+	client, err := docker.NewClient("tcp://"+api.Listener.Addr().String(), log, docker.ClientConfig{APIVersion: "1.45"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	collector := metrics.NewCollector(store, client, cfg, nil, log, metrics.CollectorConfig{StatsInterval: time.Minute})
+	if err := collector.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// The collector always completes its initial sample before Stop returns.
+	collector.Stop()
+	if inspections.Load() != 1 {
+		t.Fatalf("initial collector inspections = %d, want 1", inspections.Load())
+	}
+	svc := &ServerService{store: store, docker: client, metricsCollector: collector, enforcer: enforcer, log: log}
+	list := func(want v1.ServerStatus, wantCalls int32) {
+		t.Helper()
+		res, err := svc.ListServers(ctx, connect.NewRequest(&v1.ListServersRequest{FullStats: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Msg.Servers) != 1 || res.Msg.Servers[0].Status != want || res.Msg.Servers[0].MemoryUsage != 1 {
+			t.Fatalf("unexpected server response %v", res.Msg.Servers)
+		}
+		if got := inspections.Load(); got != wantCalls {
+			t.Fatalf("Docker inspections = %d, want %d", got, wantCalls)
+		}
+	}
+	list(v1.ServerStatus_SERVER_STATUS_RUNNING, 1)
+	paused.Store(true)
+	if err := store.UpdateServerFields(ctx, server.Id, map[string]any{"status": v1.ServerStatus_SERVER_STATUS_PAUSED}); err != nil {
+		t.Fatal(err)
+	}
+	list(v1.ServerStatus_SERVER_STATUS_PAUSED, 2)
+}

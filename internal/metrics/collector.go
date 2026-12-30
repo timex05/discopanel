@@ -21,6 +21,8 @@ import (
 )
 
 type ServerMetrics struct {
+	containerStatus containerStatusSample
+
 	ServerID      string
 	CpuPercent    float64
 	CpuCount      int
@@ -443,9 +445,12 @@ func (c *Collector) collectDockerStats() {
 			continue
 		}
 
-		// Keep last sample on transient Docker errors
+		// A slow inspection must not extend status freshness.
+		checkedAt := time.Now()
 		status, err := c.docker.GetContainerStatus(ctx, server.ContainerId)
+		c.recordContainerStatus(server, status, checkedAt)
 		if err != nil {
+			// Keep the last resource samples on transient Docker errors.
 			continue
 		}
 		// Zero out live stats for stopped containers

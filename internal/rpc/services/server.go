@@ -306,8 +306,9 @@ func (s *ServerService) ListServers(ctx context.Context, req *connect.Request[v1
 
 		// Skip live Docker status and metrics unless FullStats requested
 		if server.ContainerId != "" && req.Msg.FullStats {
-			status, err := s.docker.GetContainerStatus(ctx, server.ContainerId)
-			if err == nil {
+			if status, ok := s.metricsCollector.CachedContainerStatus(server); ok && (s.lifecycle == nil || !s.lifecycle.Busy(server.Id)) {
+				server.Status = status
+			} else if status, err := s.docker.GetContainerStatus(ctx, server.ContainerId); err == nil {
 				server.Status = status
 			}
 
